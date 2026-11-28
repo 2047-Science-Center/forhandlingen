@@ -6,10 +6,12 @@
  *   group   — INGEN overlay: entréns attract (station-kit/entre) visar "Testgrupp X —
  *             tryck för att börja" + sidindelningen och anropar begin().
  *   lek     — lila lek-läge efter skarpt; stationens lek läggs i slot "lek"
+ *   bytet   — RotationByte: rotationsfilmen (~8 s) ovanpå gruppskärmen när regi startar nästa runda
  * I 'running'/'off' renderas ingenting — appen syns som vanligt.
  */
 import { ref, computed, watch } from 'vue'
 import { useRotation } from './rotation'
+import RotationByte from './RotationByte.vue'
 
 withDefaults(
   defineProps<{
@@ -41,6 +43,7 @@ function pick(g: number): void {
 </script>
 
 <template>
+  <RotationByte />
   <div v-if="visible" class="rot" :class="`rot--${s.phase}`">
     <!-- VÄNTAR på regi -->
     <div v-if="s.phase === 'waiting'" class="rot__stage">

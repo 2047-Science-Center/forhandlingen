@@ -55,6 +55,14 @@ const state = reactive({
   setId: null as number | null,
   /** Rollen som presenteras kvinnlig i setet vid stationen (station<N>/group female_role). */
   femaleRole: null as 'A' | 'B' | null,
+  /** Stationens nummer (options.stationN; 0 före init). */
+  station: 0,
+  /**
+   * Rotationsbytet pågår på skärmen: regi skickade en NY runda medan stationen redan hade en grupp
+   * (lek/running/group i föregående runda). RotationByte.vue spelar rotationsfilmen (~8 s) ovanpå
+   * gruppskärmen och anropar byteKlar() efteråt. null = inget byte (första rundan, omstart, reset).
+   */
+  byte: null as { station: number; round: number; fran: number } | null,
 })
 
 let opts: (Required<Omit<RotationOptions, 'side'>> & { side: 'A' | 'B' | null }) | null = null
@@ -118,6 +126,7 @@ function onGroup(m: GroupMessage): void {
   // Ingen aktiv rotation (regi idle/reset). En grupp som kör får köra klart.
   if (!round || group == null) {
     if (state.phase === 'running') return
+    state.byte = null
     state.sessionId = null
     state.round = 0
     state.group = null
@@ -139,6 +148,7 @@ function onGroup(m: GroupMessage): void {
   }
 
   clearManualTimer()
+  const forra = state.round
   state.sessionId = sid
   state.round = round
   state.group = group
@@ -147,6 +157,8 @@ function onGroup(m: GroupMessage): void {
   state.showManual = false
   // Omstart efter att done redan skickats för denna runda → tillbaka i lek.
   state.phase = readDone() === runKey(sid, round, group) ? 'lek' : 'group'
+  // Rotationsbytet: en senare runda när stationen redan hade en (inte efter omstart/reset → forra = 0).
+  state.byte = state.phase === 'group' && forra > 0 && round > forra ? { station: opts!.stationN, round, fran: forra } : null
 }
 
 /** done från stationens andra skärm (eller eko av vår egen) → gå till lek utan att publicera. */
@@ -178,6 +190,7 @@ function onMessage(topic: string, raw: string): void {
 /** Touch på gruppskärmen → appens eget flöde (tutorial) börjar. */
 function begin(): void {
   if (state.phase !== 'group') return
+  state.byte = null
   state.phase = 'running'
   setMode('tutorial')
 }
@@ -224,7 +237,13 @@ function pickManual(group: number): void {
   state.femaleRole = null
   state.manual = true
   state.showManual = false
+  state.byte = null
   state.phase = 'group'
+}
+
+/** Rotationsfilmen är klar (eller kunde inte spelas) → gruppskärmen gäller. */
+function byteKlar(): void {
+  state.byte = null
 }
 
 /** Märk station<N>/result med round + group (oförändrad när rotationen är av). */
@@ -240,6 +259,7 @@ const api = {
   finishSkarp,
   pickManual,
   tagResult,
+  byteKlar,
 }
 export type Rotation = typeof api
 
@@ -255,6 +275,7 @@ export function useRotation(): Rotation {
 export function initRotation(o: RotationOptions, injected?: RotationClient): Rotation {
   if (opts) return api
   opts = { order: DEFAULT_ORDER, manualAfterMs: 5000, ...o, side: o.side ?? null }
+  state.station = o.stationN
   if (!o.enabled) {
     state.phase = 'off'
     return api
@@ -320,5 +341,7 @@ export function __resetRotationForTest(): void {
     showManual: false,
     connected: false,
     mode: null,
+    station: 0,
+    byte: null,
   })
 }
