@@ -12,7 +12,9 @@ export {
   REVEAL_PORT,
   SYV_PORT,
   SYV_VALV,
+  SYV_FASER,
+  FILM_SLUT_MARGINAL_MS,
   __resetFilmForTest,
 } from './stationFilm'
-export type { StationFilm, FilmOptions, FilmClient, FilmSignal, OverlayLage } from './stationFilm'
+export type { StationFilm, FilmOptions, FilmClient, FilmSignal, OverlayLage, AppLage } from './stationFilm'
 export { default as FilmOverlay } from './FilmOverlay.vue'

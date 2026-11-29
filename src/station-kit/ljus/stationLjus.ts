@@ -12,9 +12,12 @@
  *                         här färgen" (SOM.md "Domslut per person"; LjusRemsa ritar rutan)
  *   film/start|stop, reveal/film/start|stop, regi/round (prenumeration) — UNDERGLOW-SPÅREN
  *                         (XY-UNDERGLOW-MANUS, SOM.md "Underglow-spåren"): vagnen följer trailern,
- *                         instruktionsfilmen, reveal-filmen, bron, capstone och bytet med ett eget spår
- *                         ur regi-HTTP (`/film/<spår>/underglow.json`, klockan = regi `GET /time`).
- *                         Ingen ny topic; centralen tänder aldrig underglow (regel 2).
+ *                         instruktionsfilmen, reveal-filmen, bron, syvbro, utskrivningen och bytet med ett
+ *                         eget spår ur regi-HTTP (`/film/<spår>/underglow.json`, klockan = regi `GET /time`).
+ *                         Ingen ny topic; centralen tänder aldrig underglow (regel 2). Capstone-spåret vid
+ *                         `klart` är borttaget (2026-11-29): fanfaren och dess spår ligger i filmen `utskrivning`.
+ *   syv/ut                (prenumeration) utskrivningen: en person har fått sitt kort och går → gest `kvitto`
+ *                         i valvfärgen på skärmens sida, bara på den egna stationen (SOM.md registret, regel 2).
  *   idle/attract          attract-vågen: en blink i egen valvfärg var 20:e s, medsols runt rummet.
  *
  * Koppla in (små ingrepp, samma i alla appar):
@@ -38,6 +41,7 @@ import {
   lageLook,
   regiLook,
   REGI_FORE,
+  sidaForSegment,
   VALVFARG,
   VALVORDNING,
   type Gest,
@@ -92,7 +96,7 @@ export interface LjusOptions {
   visa?: boolean
   /** Spärrtid per segment för gester av samma/lägre prio (ms). Default 1500. */
   sparrMs?: number
-  /** Spela underglow-spåren (filmer, bron, capstone, byte) + attract-vågen + VALdi-snurren. Default true. */
+  /** Spela underglow-spåren (filmer, bron, byte) + attract-vågen + VALdi-snurren. Default true. */
   spar?: boolean
   /** Regi-HTTP (spårfilerna + /time). Tom → samma värd som mqttUrl, port 8090. */
   regiUrl?: string
@@ -444,6 +448,37 @@ function onValdi(raw: string): void {
   }
 }
 
+/**
+ * syv/ut {session_id, valv, station, screen, plats, av} (SOM.md registret, 2026-11-29): en person har fått sitt
+ * kort och går. Bara den egna stationen: gest `kvitto` i stationens valvfärg på skärmens sida (`screen` A/B →
+ * segmenten på den sidan, kanon sidaForSegment). Delad station: bara fönstret med den sidan, på sina segment.
+ * Saknas sidan (eller har stationen inga segment på den) → hela stationen. Tyst (SYV-appen spelar ljudet).
+ */
+function onSyvUt(raw: string): void {
+  if (!opts!.skrivare) return // ett fönster per station/sida, annars dubbla blink
+  let d: { station?: unknown; screen?: unknown }
+  try {
+    d = JSON.parse(raw)
+  } catch {
+    return
+  }
+  if (Number(d?.station) !== opts!.stationN) return
+  const screen = d.screen === 'A' || d.screen === 'B' ? d.screen : null
+  if (opts!.sida && screen && screen !== opts!.sida) return // den andra NUC:ens sida
+  const bas = opts!.sida ? egna() : Object.keys(opts!.segment)
+  const paSidan = screen ? bas.filter((id) => sidaForSegment(id) === screen) : []
+  const ids = toppar(paSidan.length ? paSidan : bas)
+  const def = GEST.kvitto
+  const color = VALVFARG[opts!.valv]
+  const now = Date.now()
+  for (const id of ids) state.fx[id] = { color, tempo: def.tempo, antal: def.antal, prio: def.prio, t0: now }
+  const segments = ids.map((id) => {
+    const [from, to] = opts!.segment[id]
+    return { id, from, to, color, tempo: def.tempo, antal: def.antal }
+  })
+  if (segments.length) publish(feedbackTopic(), { gest: 'kvitto', segments }, false)
+}
+
 // --- underglow-spåren (XY-UNDERGLOW-MANUS §3) -----------------------------------------------------
 
 /** Regi-klockan nu (epoch-ms på broker-NUC:en). */
@@ -603,9 +638,6 @@ async function spelaBadd(hamtaOm = false): Promise<void> {
 /** En rad som passerats med mindre än så här (hämtning, nätet) spelas ändå, gesten också. */
 const SENT_MS = 250
 
-/** Capstone-fanfaren startar så här långt efter fasbytet till `klart` (regi config.json → filmer.capstone). */
-const CAPSTONE_FORSPRANG_MS = 1500
-
 // --- attract-vågen (manus §4.1) ---------------------------------------------------------------------
 const VAG_PERIOD_MS = 20000
 const VAG_STEG_MS = 500
@@ -655,6 +687,10 @@ function onMessage(topic: string, raw: string): void {
   }
   if (topic === valdiTopic()) {
     onValdi(raw)
+    return
+  }
+  if (topic === 'syv/ut') {
+    onSyvUt(raw)
     return
   }
   if (topic === 'film/start') {
@@ -709,10 +745,10 @@ function onMessage(topic: string, raw: string): void {
   if (forra !== state.regiFas) {
     if (state.spar && state.spar.fas !== state.regiFas) stoppaSpar()
     if (state.snurr) stoppaSnurr()
-    // Live-byte (inte det retained läget vid anslutning): bron startar med sorteringen, capstone med klart.
+    // Live-byte (inte det retained läget vid anslutning): bron startar med sorteringen.
     // Bron: spelas i filmfasen bron (film/start) sedan 2026-11-28. Bara om fasen hoppades över (äldre regi) här.
+    // `klart` startar inget spår (2026-11-29): capstone-fanfaren och dess spår ligger i filmen `utskrivning`.
     if (forra !== null && forra !== 'bron' && state.regiFas === 'sortering') void spela('bron', regiNu(), 'sortering')
-    if (forra !== null && state.regiFas === 'klart') void spela('capstone', regiNu() + CAPSTONE_FORSPRANG_MS, 'klart')
     // Fasbädden (reveal): ankaret ur regi, så även det retained läget vid anslutning hamnar i fas.
     if (state.regiFas && FAS_BADD[state.regiFas]) void spelaBadd(true)
     planeraVag()
@@ -775,6 +811,7 @@ export function initLjus(o: LjusOptions, injected?: LjusClient): StationLjus {
     client.subscribe('regi/phase')
     client.subscribe(hittaTopic())
     client.subscribe(valdiTopic())
+    client.subscribe('syv/ut')
     if (opts.spar && opts.skrivare) {
       for (const t of ['film/start', 'film/stop', 'reveal/film/start', 'reveal/film/stop', 'regi/round']) client.subscribe(t)
       void maleKlocka()

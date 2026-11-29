@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initLjus, useLjus, __resetLjusForTest, type LjusClient } from './stationLjus'
-import { lageFranRotation, medSaHarBlevDet, lageLook, regiLook, sidaForSegment, FARG, SIDFARG, VALVFARG } from './kanon'
+import { lageFranRotation, medSaHarBlevDet, lageLook, regiLook, sidaForSegment, FARG, REGI_FORE, SIDFARG, VALVDIM, VALVFARG } from './kanon'
 
 type Msg = { topic: string; payload: any; retain: boolean }
 
@@ -217,10 +217,89 @@ describe('station-kit/ljus', () => {
     expect(lageFranRotation('lek', 'lek')).toBe('lek')
     expect(lageFranRotation('waiting', null)).toBeNull()
     expect(regiLook('idle', 'drift')).toEqual({ color: FARG.amber, effekt: 'puls' }) // manus §4.1: bärnsten + vågen
-    expect(regiLook('klart', 'drift')).toEqual({ color: VALVFARG.drift, effekt: 'puls' }) // reserv utan capstone-spår
+    expect(regiLook('klart', 'drift')).toEqual({ color: VALVFARG.drift, effekt: 'puls' }) // tyst slut, inget capstone-spår
     expect(regiLook('rotation', 'drift')).toBeNull()
     expect(regiLook('samling', 'drift')).toEqual({ color: FARG.amberDim, effekt: 'static' }) // Spola tillbaka: filmens spår bär
     expect(regiLook('bron', 'drift')).toEqual({ color: '#000000', effekt: 'av' }) // Löftet: mörker, filmens spår tänder stämplarna
+    // SYV-ramen (2026-11-29): filmfaserna runt SYV går före stationens eget läge, som bron/samling.
+    expect(REGI_FORE).toEqual(expect.arrayContaining(['syvbro', 'utskrivning']))
+    expect(regiLook('syvbro', 'drift')).toEqual({ color: VALVDIM.drift, effekt: 'static' })
+    expect(regiLook('utskrivning', 'drift')).toEqual({ color: FARG.amberDim, effekt: 'static' })
+    for (const fas of REGI_FORE) expect(regiLook(fas, 'drift')).not.toBeNull()
+  })
+
+  it('stationens eget läge (lek) gäller inte i syvbro/utskrivning', () => {
+    const f = fakeClient()
+    const l = initLjus({ stationN: 1, enabled: true, mqttUrl: '', valv: 'diplomat', segment: SEG }, f.c)
+    f.connect()
+    l.lage('lek')
+    f.msg('regi/phase', { phase: 'utskrivning' })
+    const last = f.sent.filter((m) => m.topic === 'station1/underglow').at(-1)!
+    expect(last.payload.segments[0]).toMatchObject({ color: FARG.amberDim, effekt: 'static' })
+  })
+
+  describe('syv/ut (utskrivningen): kvitto i valvfärgen på skärmens sida, bara egen station', () => {
+    const UT = { session_id: 7, valv: 'driften', station: 4, screen: 'B', plats: 1, av: 3 }
+    const kvitton = (f: ReturnType<typeof fakeClient>, n: number) =>
+      f.sent.filter((m) => m.topic === `station${n}/feedback` && m.payload.gest === 'kvitto')
+
+    it('prenumererar på syv/ut', () => {
+      const f = fakeClient()
+      initLjus({ stationN: 4, enabled: true, mqttUrl: '', valv: 'drift', segment: SEG }, f.c)
+      expect(f.subs).toContain('syv/ut')
+    })
+
+    it('egen station: kvitto på sidans segment i valvfärgen; annan station: inget', () => {
+      const f = fakeClient()
+      initLjus({ stationN: 4, enabled: true, mqttUrl: '', valv: 'drift', segment: SEG }, f.c)
+      f.connect()
+      f.msg('regi/phase', { phase: 'utskrivning' })
+      f.msg('syv/ut', { ...UT, station: 3 })
+      expect(kvitton(f, 4)).toHaveLength(0)
+      expect(kvitton(f, 3)).toHaveLength(0)
+      f.msg('syv/ut', UT)
+      expect(kvitton(f, 4).map((m) => m.payload.segments)).toEqual([
+        [{ id: 'B', from: 30, to: 59, color: VALVFARG.drift, tempo: 300, antal: 1 }],
+      ])
+      f.msg('syv/ut', { ...UT, screen: 'A', station: '4' }) // station som sträng räknas också
+      expect(kvitton(f, 4).at(-1)!.payload.segments.map((s: any) => s.id)).toEqual(['A'])
+      f.msg('syv/ut', { ...UT, screen: undefined }) // ingen sida → hela stationen
+      expect(kvitton(f, 4).at(-1)!.payload.segments.map((s: any) => s.id)).toEqual(['A', 'B'])
+    })
+
+    it('st4-segmenten: A = puls, B = gyro', () => {
+      const f = fakeClient()
+      const ST4 = { 'falt.1a': [0, 23], gyro: [24, 45], 'falt.2a': [46, 69], 'falt.2b': [70, 94], puls: [95, 116], 'falt.1b': [117, 140] } as Record<string, [number, number]>
+      initLjus({ stationN: 4, enabled: true, mqttUrl: '', valv: 'drift', segment: ST4 }, f.c)
+      f.msg('syv/ut', { ...UT, screen: 'A' })
+      f.msg('syv/ut', UT)
+      expect(kvitton(f, 4).map((m) => m.payload.segments.map((s: any) => s.id))).toEqual([['puls'], ['gyro']])
+    })
+
+    it('delad station: bara fönstret med skärmens sida, på sina egna segment (utan delsegment)', () => {
+      const SEG2 = { A: [0, 69], 'A.lur1': [0, 22], B: [70, 140], valdi: [141, 164] } as Record<string, [number, number]>
+      const a = fakeClient()
+      initLjus({ stationN: 2, enabled: true, mqttUrl: '', valv: 'teknolog', segment: SEG2, egna: ['A', 'A.lur1'], sida: 'A' }, a.c)
+      a.msg('syv/ut', { ...UT, station: 2, screen: 'B' })
+      expect(kvitton(a, 2)).toHaveLength(0)
+      a.msg('syv/ut', { ...UT, station: 2, screen: 'A' })
+      expect(kvitton(a, 2).map((m) => m.payload.segments)).toEqual([
+        [{ id: 'A', from: 0, to: 69, color: VALVFARG.teknolog, tempo: 300, antal: 1 }],
+      ])
+
+      __resetLjusForTest()
+      const b = fakeClient()
+      initLjus({ stationN: 2, enabled: true, mqttUrl: '', valv: 'teknolog', segment: SEG2, egna: ['B', 'valdi'], sida: 'B' }, b.c)
+      b.msg('syv/ut', { ...UT, station: 2, screen: 'B' })
+      expect(kvitton(b, 2).map((m) => m.payload.segments.map((s: any) => s.id))).toEqual([['B']])
+    })
+
+    it('följarfönster (skrivare:false) blinkar inte (ingen dubbelblink)', () => {
+      const f = fakeClient()
+      initLjus({ stationN: 4, enabled: true, mqttUrl: '', valv: 'drift', segment: SEG, skrivare: false }, f.c)
+      f.msg('syv/ut', UT)
+      expect(kvitton(f, 4)).toHaveLength(0)
+    })
   })
 
   it('kanon: "Så här blev det" (entrén utfall) → sidorna blinkar i sidfärgerna (Josef 2026-11-28)', () => {

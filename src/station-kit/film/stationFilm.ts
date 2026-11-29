@@ -16,8 +16,14 @@
  * APPAR (SOM.md "Appar i riggen"): i fasen `reveal` visas xy-reveal (`:5188`) med gruppen som
  * står vid stationen (retained station<N>/group, sista rundan) — follower, utom på den ENDA
  * driver-skärmen. I fasen `sortering` visas VALdi-ceremonin (xy-sortering `:8790`, `?valdi=1`) för
- * stationens eget hål (station<N>/hal, gruppen ur station<N>/group). I fasen `syv` visas
- * syvverktyget (`:8791`) med stationens valv och sida.
+ * stationens eget hål (station<N>/hal, gruppen ur station<N>/group). I faserna `syv` och `utskrivning`
+ * (SYV-ramen 2026-11-29) visas syvverktyget (`:8791`) med stationens valv och sida.
+ *
+ * TVÅ LAGER (SOM.md "Appar i riggen", 2026-11-29): appens lager (fasens app: reveal/sortering/syv) och
+ * filmens lager ovanpå. En film med skärmpaket i samma fas som en app (t.ex. "Utskrivningen" över SYV)
+ * läggs ovanpå appen; appens iframe ligger kvar och laddas inte om när filmen kommer eller går. Ligger
+ * filmen över en app släpps den när den spelat klart (start_at_ms + duration_s), eftersom fasen då inte
+ * nödvändigtvis stegar efter filmen. Faser utan app: filmen ensam, som förut.
  *
  * Koppla in: initFilm(filmOptions({ enabled, mqttUrl, stationN, sida })) vid start +
  * <FilmOverlay /> i appens rot.
@@ -77,8 +83,16 @@ export const SYV_VALV: Record<number, string> = {
   4: 'driften',
 }
 
-/** Det som visas i overlayen just nu. */
+/** Det som visas överst i overlayen just nu. */
 export type OverlayLage = 'film' | 'reveal' | 'sortering' | 'syv' | null
+/** Appens lager (under en ev. film). */
+export type AppLage = Exclude<OverlayLage, 'film'>
+
+/** Faser där SYV-appen visas (utskrivningen körs i SYV-appen, SOM.md "SYV-ramen"). */
+export const SYV_FASER: readonly string[] = ['syv', 'utskrivning']
+
+/** Marginal efter filmens slut (lokal klocka mot regi-klockan, NTP) innan filmlagret över en app släpps. */
+export const FILM_SLUT_MARGINAL_MS = 1000
 
 const state = reactive({
   enabled: false,
@@ -100,32 +114,46 @@ const state = reactive({
   revealUrl: '',
   syvUrl: '',
   sorteringUrl: '',
+  /** Signalen (nyckel) vars speltid gått ut — filmlagret över en app släpps då. */
+  filmSlut: null as string | null,
 })
 
-/** Visas filmen nu? Signal finns, har skärmpaket och riggen står i filmens fas. */
-const filmSynlig = computed(() => {
-  const s = state.signal
-  if (!state.enabled || !s || s.skarm === false || !state.regiUrl) return false
-  return s.fas == null || s.fas === state.regiFas
-})
+/** Identiteten på en filmsignal (samma film + start = samma visning, även retained igen). */
+const signalNyckel = (s: FilmSignal) => `${s.film}@${Math.round(s.start_at_ms)}`
 
-/** Vad overlayen visar: filmen går före; annars appen för fasen (reveal/syv) om den är konfigurerad. */
-const lage = computed<OverlayLage>(() => {
+/** Appens lager: fasens app (reveal/sortering/syv) om den är konfigurerad — oberoende av filmen. */
+const appLage = computed<AppLage>(() => {
   if (!state.enabled) return null
-  if (filmSynlig.value) return 'film'
   if (state.regiFas === 'reveal' && state.revealUrl) return 'reveal'
   // VALdi på BÅDA sidorna: den styrande sidan kör hålet/ringen/rösten, den andra följer tyst (folj=1),
   // så att handen, ringen och sortering/dom aldrig hanteras dubbelt (SOM.md skarmsynk, 2026-11-20).
   if (state.regiFas === 'sortering' && state.sorteringUrl && state.stationN != null) return 'sortering'
-  if (state.regiFas === 'syv' && state.syvUrl && state.stationN != null && SYV_VALV[state.stationN]) return 'syv'
+  if (state.regiFas && SYV_FASER.includes(state.regiFas) && state.syvUrl && state.stationN != null && SYV_VALV[state.stationN])
+    return 'syv'
   return null
 })
 
-/** iframe-adressen (tom när inget visas). */
-const src = computed(() => {
-  switch (lage.value) {
-    case 'film':
-      return filmSrc(state.regiUrl, state.signal!, state.sprak)
+/**
+ * Visas filmen nu? Signal finns, har skärmpaket och riggen står i filmens fas. Ligger den över en app
+ * och har spelat klart → släpps (appen syns igen, utan omladdning).
+ */
+const filmSynlig = computed(() => {
+  const s = state.signal
+  if (!state.enabled || !s || s.skarm === false || !state.regiUrl) return false
+  if (s.fas != null && s.fas !== state.regiFas) return false
+  if (appLage.value && state.filmSlut === signalNyckel(s)) return false
+  return true
+})
+
+/** Det som ligger överst: filmen går före; annars appen för fasen. */
+const lage = computed<OverlayLage>(() => (filmSynlig.value ? 'film' : appLage.value))
+
+/** Filmlagrets adress (tom när ingen film visas). */
+const filmLagerSrc = computed(() => (filmSynlig.value ? filmSrc(state.regiUrl, state.signal!, state.sprak) : ''))
+
+/** Appens adress (tom när fasen saknar app). Stabil under en film → iframen laddas inte om. */
+const appSrc = computed(() => {
+  switch (appLage.value) {
     case 'reveal':
       return revealSrc(state.revealUrl, {
         grupp: state.grupp,
@@ -152,11 +180,35 @@ const src = computed(() => {
   }
 })
 
-/** Visas något i overlayen? */
+/** Översta lagrets adress (bakåtkompatibel: filmen om den visas, annars appen). */
+const src = computed(() => filmLagerSrc.value || appSrc.value)
+
+/** Visas något i overlayen (app och/eller film)? */
 const synlig = computed(() => src.value !== '')
 
 let client: FilmClient | null = null
 let started = false
+let slutTimer: ReturnType<typeof setTimeout> | null = null
+
+/** Sätt signalen och planera när dess speltid går ut (start_at_ms + duration_s, lokal klocka). */
+function sattSignal(s: FilmSignal | null): void {
+  state.signal = s
+  if (slutTimer) clearTimeout(slutTimer)
+  slutTimer = null
+  if (!s) return
+  const nyckel = signalNyckel(s)
+  if (state.filmSlut === nyckel) return // samma visning igen (retained vid återanslutning)
+  state.filmSlut = null
+  const dur = Number(s.duration_s)
+  if (!Number.isFinite(dur) || dur <= 0) return
+  const kvar = s.start_at_ms + dur * 1000 + FILM_SLUT_MARGINAL_MS - Date.now()
+  if (kvar <= 0) state.filmSlut = nyckel
+  else
+    slutTimer = setTimeout(() => {
+      slutTimer = null
+      state.filmSlut = nyckel
+    }, kvar)
+}
 
 /** ws://värd:9001 → http://värd:<port> (wss → https). Ogiltig/tom → ''. */
 export function brokerHttp(mqttUrl: string, port: number): string {
@@ -277,31 +329,43 @@ function onMessage(topic: string, raw: string): void {
     } catch {
       /* tom/trasig → stoppa ändå */
     }
-    if (!film || film === state.signal?.film) state.signal = null
+    if (!film || film === state.signal?.film) sattSignal(null)
     return
   }
   if (topic === 'film/start') {
     if (!raw.trim()) {
-      state.signal = null // retained rensad = ingen film
+      sattSignal(null) // retained rensad = ingen film
       return
     }
     try {
       const d = JSON.parse(raw) as Partial<FilmSignal>
-      state.signal =
+      sattSignal(
         typeof d?.film === 'string' && d.film && Number.isFinite(Number(d.start_at_ms))
           ? { ...d, film: d.film, start_at_ms: Number(d.start_at_ms) }
-          : null
+          : null,
+      )
     } catch {
-      state.signal = null
+      sattSignal(null)
     }
   }
 }
 
 const api = {
   state: readonly(state),
+  /** Något visas (app och/eller film). */
   synlig,
+  /** Översta lagrets adress (filmen om den visas, annars appen) — bakåtkompatibel. */
   src,
+  /** Översta lagret ('film' eller appen) — bakåtkompatibel. */
   lage,
+  /** Appens lager (fasens app), oberoende av filmen. */
+  appLage,
+  /** Appens iframe-adress; ändras inte när en film kommer eller går. */
+  appSrc,
+  /** Filmlagrets iframe-adress ('' = ingen film ovanpå). */
+  filmSrc: filmLagerSrc,
+  /** Visas filmlagret? */
+  filmSynlig,
 }
 export type StationFilm = typeof api
 
@@ -388,6 +452,9 @@ export function filmOptions(defaults: FilmOptions): FilmOptions {
 
 /** Endast för test: nollställ modulens singleton. */
 export function __resetFilmForTest(): void {
+  if (slutTimer) clearTimeout(slutTimer)
+  slutTimer = null
+  state.filmSlut = null
   started = false
   client = null
   state.enabled = false

@@ -245,6 +245,35 @@ describe('underglow-spåren: stationen spelar', () => {
     expect(f.sent.filter((m) => m.topic === 'station3/feedback')).toHaveLength(1)
   })
 
+  it('klart startar inget capstone-spår (fanfaren ligger i filmen utskrivning, 2026-11-29)', async () => {
+    const f = fakeClient()
+    const hamtaSpar = vi.fn(async () => ({ namn: 'capstone', rader: [{ t: 0, mal: 'alla', gest: 'blixt' }] }))
+    initLjus({ stationN: 3, enabled: true, mqttUrl: '', valv: 'forskning', segment: SEG, hamtaSpar }, f.c)
+    f.connect()
+    f.msg('regi/phase', { phase: 'syv' })
+    f.msg('regi/phase', { phase: 'utskrivning' })
+    f.msg('regi/phase', { phase: 'klart' })
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(hamtaSpar).not.toHaveBeenCalled()
+    expect(f.sent.filter((m) => m.topic === 'station3/feedback')).toHaveLength(0)
+  })
+
+  it('utskrivningens spår följer film/start och slutar vid klart', async () => {
+    const f = fakeClient()
+    const spar = { namn: 'utskrivning', rader: [{ t: 0, mal: 'alla', color: 'valv', effekt: 'static' }] }
+    initLjus({ stationN: 3, enabled: true, mqttUrl: '', valv: 'forskning', segment: SEG, hamtaSpar: async (n) => (n === 'utskrivning' ? spar : null) }, f.c)
+    f.connect()
+    f.msg('regi/phase', { phase: 'syv' })
+    f.msg('regi/phase', { phase: 'utskrivning' })
+    f.msg('film/start', { film: 'utskrivning', fas: 'utskrivning', start_at_ms: 1_000_000 })
+    await vi.advanceTimersByTimeAsync(10)
+    const bas = () => f.sent.filter((m) => m.topic === 'station3/underglow').at(-1)!.payload
+    expect(bas().lage).toBe('spar:utskrivning')
+    expect(bas().segments[0]).toMatchObject({ color: VALVFARG.forskning, effekt: 'static' })
+    f.msg('regi/phase', { phase: 'klart' })
+    expect(bas().segments[0]).toMatchObject({ color: VALVFARG.forskning, effekt: 'puls' })
+  })
+
   it('retained sortering vid anslutning startar INTE bron', async () => {
     const f = fakeClient()
     const hamtaSpar = vi.fn(async () => null)

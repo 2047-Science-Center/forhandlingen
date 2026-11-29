@@ -277,7 +277,20 @@ export const GEST: Record<Gest, GestDef> = {
  * eget läge gäller (XY-UNDERGLOW-MANUS §4.10, Josef 2026-11-27). Trailer/sortering = dämpad amber fast
  * (2026-11-25) med underglow-spåren ovanpå; utan listan låg t.ex. lila lek kvar in i reveal/SYV.
  */
-export const REGI_FORE: readonly string[] = ['idle', 'attract', 'trailer', 'intro', 'samling', 'reveal', 'bron', 'sortering', 'syv', 'klart']
+export const REGI_FORE: readonly string[] = [
+  'idle',
+  'attract',
+  'trailer',
+  'intro',
+  'samling',
+  'reveal',
+  'bron',
+  'sortering',
+  'syvbro',
+  'syv',
+  'utskrivning',
+  'klart',
+]
 
 export function regiLook(fas: string | null, valv: Valv): Look | null {
   const v = VALVFARG[valv]
@@ -287,7 +300,7 @@ export function regiLook(fas: string | null, valv: Valv): Look | null {
       // Bärnsten andas som portalerna; valvfärgen anas bara i attract-vågen (Josef 2026-11-27, manus §4.1).
       return { color: FARG.amber, effekt: 'puls' }
     case 'klart':
-      // Reserv om capstone-spåret saknas (spåret tänder valv för valv → fullt → blixt → av).
+      // Tyst slut (2026-11-29): inget capstone-spår längre (fanfaren ligger i filmen `utskrivning`); valvfärgen andas.
       return { color: v, effekt: 'puls' }
     case 'intro':
       // Instruktionsfilmen: dämpad bas, spåret visar lägesfärgerna där de kommer att synas (manus §4.4).
@@ -307,8 +320,16 @@ export function regiLook(fas: string | null, valv: Valv): Look | null {
     case 'sortering':
       // Dämpad orange fast (Josef 2026-11-25): VALdis hjärtslag blinkar fullt amber ovanpå, domen ger valvfärgen.
       return { color: FARG.amberDim, effekt: 'static' }
+    case 'syvbro':
+      // "Lösa grunder" (SOM.md SYV-ramen 2026-11-29): filmfas som bron; dämpad valvfärg (spårets start),
+      // filmens spår (film/syvbro/underglow.json) bär resten och landar i SYV:s bas.
+      return { color: VALVDIM[valv], effekt: 'static' }
     case 'syv':
       return { color: v, effekt: 'static' }
+    case 'utskrivning':
+      // Utskrivningen (SOM.md SYV-ramen 2026-11-29): filmens spår (film/utskrivning/underglow.json) ovanpå,
+      // sedan ceremonin: dämpad amber, varje person som går = `kvitto` i valvfärgen (syv/ut).
+      return { color: FARG.amberDim, effekt: 'static' }
     default:
       return null
   }
