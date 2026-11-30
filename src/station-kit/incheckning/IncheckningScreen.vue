@@ -6,6 +6,7 @@
  */
 import { computed } from 'vue'
 import { useIncheckning } from './incheckning'
+import { gruppEtikett } from '../rotation/grupp'
 import type { SideId } from '../entre/types'
 
 const props = withDefaults(defineProps<{ stationTitle: string; sideLabels?: Partial<Record<SideId, string>> }>(), {
@@ -44,7 +45,7 @@ const klara = computed(() => inch.klaraStationer.value.length)
     </section>
 
     <section class="ic__mid" :style="{ order: 1 }">
-      <p class="ic__group">{{ s.group != null ? `Testgrupp ${s.group}` : 'Gruppen som börjar här' }} · {{ props.stationTitle }}</p>
+      <p class="ic__group">{{ gruppEtikett(s.groupName, s.group) ?? 'Gruppen som börjar här' }} · {{ props.stationTitle }}</p>
       <template v-if="!inch.kvitterad.value">
         <h1 class="ic__title ink-strong">STÄLL DIG PÅ RÄTT SIDA</h1>
         <p v-if="!s.members.length" class="ic__muted">Namnen kommer när gruppen är incheckad.</p>

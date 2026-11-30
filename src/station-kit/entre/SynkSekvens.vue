@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Stationsintrot + rollsekvensen I TAKT på stationens två skärmar (entre `synkIntro`):
- *   intro (hype-klippet) → brygga1 "Träffa de som jobbar här" → kort A → klipp A → brygga2 → kort B → klipp B
+ *   valkommen "GRUPP SORK" (om gruppen har namn) → intro (hype-klippet) → brygga1 "Träffa de som jobbar här" → kort A → klipp A → brygga2 → kort B → klipp B
  *
  * Ledarskärmen leder: den går vidare när ett steg är klart (bryggornas tid, klippets slut, saknad fil)
  * och skickar `entre:seq {steg, at}`. Följaren visar samma steg och spolar klippen till ledarens tid
@@ -15,6 +15,8 @@ import type { OverlayData } from '../undertext/undertext'
 import { audio } from '../audio/AudioEngine'
 import { useEntre, type SeqSteg } from './entre'
 import { useHoppa } from '../kiosk/kioskSkip'
+import { useRotation } from '../rotation/rotation'
+import { gruppEtikett, gruppLogga } from '../rotation/grupp'
 
 const props = defineProps<{
   /** Stationsintrots hype-klipp (config.introClip). */
@@ -30,6 +32,10 @@ const props = defineProps<{
 }>()
 
 const entre = useEntre()
+const rot = useRotation().state
+/** valkommen: "GRUPP SORK" + loggan (station<N>/group group_name). */
+const gruppRubrik = computed(() => gruppEtikett(rot.groupName, rot.group, props.sprak ?? 'sv') ?? '')
+const gruppBild = computed(() => gruppLogga(rot.groupName))
 const leder = computed(() => entre.state.leader)
 const steg = computed<SeqSteg | null>(() => entre.state.seq?.steg ?? null)
 const at = computed(() => entre.state.seq?.at ?? Date.now())
@@ -135,7 +141,17 @@ onUnmounted(stada)
 <template>
   <div class="ss">
     <BryggKort
-      v-if="steg === 'brygga1' || steg === 'brygga2'"
+      v-if="steg === 'valkommen'"
+      key="valkommen"
+      steg="valkommen"
+      :grupp="gruppRubrik"
+      :logga="gruppBild"
+      :sprak="props.sprak ?? 'sv'"
+      :valvfarg="props.valvfarg"
+      @done="klart('valkommen')"
+    />
+    <BryggKort
+      v-else-if="steg === 'brygga1' || steg === 'brygga2'"
       :key="steg"
       :steg="steg"
       :sprak="props.sprak ?? 'sv'"

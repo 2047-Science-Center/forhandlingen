@@ -54,6 +54,8 @@ const state = reactive({
   sessionId: null as unknown,
   /** Gruppen som börjar här (station<N>/group). */
   group: null as number | null,
+  /** Gruppens djurnamn (station<N>/group group_name, SOM.md 2026-11-30) — null = bara numret. */
+  groupName: null as string | null,
   groupSession: null as unknown,
   members: [] as EntreMember[],
   /** Alla stationers senaste kvittens (rå, filtreras mot sessionen). */
@@ -117,6 +119,8 @@ function onMessage(topic: string, raw: string): void {
     const d = parse(raw)
     const g = d && typeof d.group === 'number' ? d.group : null
     state.group = g
+    const namn = d?.group_name
+    state.groupName = g != null && typeof namn === 'string' && namn.trim() ? namn.trim().toLowerCase() : null
     state.groupSession = d?.session_id ?? null
     state.members = g == null ? [] : normaliseraMedlemmar((d?.members as EntreMember[]) ?? [])
     return
@@ -221,6 +225,7 @@ export function __resetIncheckningForTest(): void {
     aktiv: false,
     sessionId: null,
     group: null,
+    groupName: null,
     groupSession: null,
     members: [],
     kvittenser: {},

@@ -9,7 +9,7 @@
  *   3. Om inte, vart ska jag?       → andra sidans ruta smal, streckad, "Gå till andra skärmen ▶"
  *   4. Vad gör vi nu?               → en rad + "VI STÅR RÄTT ▸"
  *
- *   ┌ ◐ SAMARBETE            UNDERSÖKNINGEN               TESTGRUPP 2 ┐
+ *   ┌ ◐ SAMARBETE            UNDERSÖKNINGEN          [logga] GRUPP SORK ┐
  *   │ ┌──────────── SIDA A ── [STÅ HÄR] ┐  ┌ ─ SIDA B ─ ─ ─ ─ ─ ─ ┐  │
  *   │ │  ♟ Alma                          │    Fredrik · Wilma · Ebba    │
  *   │ │  ♟ Noah    (stort)               │  │ Gå till andra skärmen ▶│  │
@@ -24,6 +24,7 @@
  */
 import { computed, ref, watch } from 'vue'
 import { useRotation } from '../rotation/rotation'
+import { gruppEtikett, gruppLogga } from '../rotation/grupp'
 import { useEntre } from './entre'
 import SpellageSymbol from '../spellage/SpellageSymbol.vue'
 import type { Lage } from '../spellage/spellage'
@@ -64,11 +65,18 @@ const forstaGangen = computed(() => rot.round === 1)
 /** Många namn på en sida → lite mindre text så att alla får plats. */
 const manga = computed(() => Math.max(...columns.value.map((c) => c.names.length)) > 3)
 
+/** "GRUPP SORK" + loggan (Josef 2026-11-30); utan namn "GRUPP 2"; piloten "PILOTGRUPP". */
 const grupp = computed(() =>
   rot.group != null && rot.phase !== 'off'
-    ? { rad1: `TESTGRUPP ${rot.group}`, rad2: `RUNDA ${rot.round}${rot.manual ? ' · manuellt' : ''}` }
-    : { rad1: 'PILOTGRUPP', rad2: '' },
+    ? {
+        rad1: gruppEtikett(rot.groupName, rot.group, cfg.value.rollkort?.sprak ?? 'sv') ?? '',
+        rad2: `RUNDA ${rot.round}${rot.manual ? ' · manuellt' : ''}`,
+        logga: gruppLogga(rot.groupName),
+      }
+    : { rad1: 'PILOTGRUPP', rad2: '', logga: null },
 )
+const loggaFel = ref(false)
+watch(() => grupp.value.logga, () => (loggaFel.value = false))
 
 /**
  * Attract-bilden (config.attractBild) som svag remsa BAKOM RUBRIKEN, aldrig bakom namnen. Visas bara om
@@ -116,9 +124,19 @@ const pil = (side: SideId) => (side === 'A' ? '◀ Gå till andra skärmen' : 'G
         </template>
       </div>
       <h1 class="ak__station">{{ cfg.stationTitle }}</h1>
-      <p class="ak__grupp">
-        {{ grupp.rad1 }}<template v-if="grupp.rad2"><br />{{ grupp.rad2 }}</template>
-      </p>
+      <div class="ak__grupp">
+        <img
+          v-if="grupp.logga && !loggaFel"
+          class="ak__grupp-logga"
+          :src="grupp.logga"
+          alt=""
+          draggable="false"
+          @error="loggaFel = true"
+        />
+        <p class="ak__grupp-text">
+          <b>{{ grupp.rad1 }}</b><template v-if="grupp.rad2"><br />{{ grupp.rad2 }}</template>
+        </p>
+      </div>
     </header>
 
     <!-- 2–3. Den här sidan (stor) + andra sidan (smal) — den egna på sin fysiska sida -->
@@ -255,14 +273,33 @@ const pil = (side: SideId) => (side === 'A' ? '◀ Gå till andra skärmen' : 'G
   text-shadow: 0 0 18px color-mix(in srgb, var(--color-primary) 35%, transparent);
 }
 .ak__grupp {
-  margin: 0;
   justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: clamp(0.6rem, 1.2vw, 1.3rem);
+  min-width: 0;
+}
+.ak__grupp-logga {
+  flex: none;
+  width: auto;
+  height: clamp(3.2rem, 8.9vh, 6rem);
+}
+.ak__grupp-text {
+  margin: 0;
   text-align: right;
   font-family: var(--font-mono);
   font-size: clamp(0.95rem, 2.6vh, 1.75rem);
   letter-spacing: 0.1em;
   line-height: 1.35;
-  opacity: 0.8;
+  color: var(--color-ink-strong);
+}
+.ak__grupp-text b {
+  font-family: var(--font-retro);
+  font-weight: 400;
+  font-size: clamp(1.6rem, 4.4vh, 3rem);
+  letter-spacing: 0.06em;
+  color: var(--color-primary);
+  white-space: nowrap;
 }
 
 /* ---------- 2–3. sidorna ---------- */
@@ -534,7 +571,6 @@ const pil = (side: SideId) => (side === 'A' ? '◀ Gå till andra skärmen' : 'G
   }
   .ak__grupp {
     justify-self: center;
-    text-align: center;
   }
   .ak__station {
     white-space: normal;

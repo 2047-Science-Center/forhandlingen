@@ -3,6 +3,8 @@
  * Bryggor och rollkort mellan stationsintrot och rollklippen (Lager A — IDENTISK i alla X&Y-stationer).
  * Källa: xy-produktion/stationsintro/ (FORSLAG.md §3, mall/mall.html). Godkänt av Josef 2026-11-19.
  *
+ *   steg="valkommen" "VÄLKOMMEN" + "GRUPP SORK" + gruppens logga (2,0 s) — före introt (Josef 2026-11-30,
+ *                    bara text och logga, inget ljud)
  *   steg="brygga1"  "Träffa de som jobbar här"           (1,8 s)
  *   steg="kortA"    rollkort A: bara rollnamnet         (1,6 s) → station-kit spelar rollklipp A
  *   steg="brygga2"  "…och den som jobbar med det här"   (1,8 s)
@@ -12,9 +14,9 @@
  * Visar aldrig sida A/B (sidan bestäms först i valet). Emit:ar `done` efter fast tid; ett tryck hoppar över
  * (samma beteende som StationIntro.vue). Rollnamnen kommer som data (station-config), sv/no.
  */
-import { computed, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 
-type BryggSteg = 'brygga1' | 'kortA' | 'brygga2' | 'kortB'
+type BryggSteg = 'valkommen' | 'brygga1' | 'kortA' | 'brygga2' | 'kortB'
 
 const props = withDefaults(
   defineProps<{
@@ -24,20 +26,27 @@ const props = withDefaults(
     sprak?: 'sv' | 'no'
     /** Valvfärgen (SYV-låsningen) — bara på tejpen, samma för båda rollerna. */
     valvfarg?: string
-    /** Överstyr tiden (ms). Standard: brygga 1800, kort 1600. */
+    /** valkommen: gruppens rubrik ("GRUPP SORK", station-kit/rotation/grupp gruppEtikett). */
+    grupp?: string
+    /** valkommen: loggans url (gruppLogga) — null/'' = bara text. */
+    logga?: string | null
+    /** Överstyr tiden (ms). Standard: valkommen 2000, brygga 1800, kort 1600. */
     ms?: number
   }>(),
-  { rollnamn: '', sprak: 'sv', valvfarg: '#ff9500', ms: undefined },
+  { rollnamn: '', sprak: 'sv', valvfarg: '#ff9500', grupp: '', logga: null, ms: undefined },
 )
 const emit = defineEmits<{ done: [] }>()
 
 const TEXT = {
-  sv: { ovan: 'I DET HÄR VALVET', brygga1: 'Träffa de som jobbar här', brygga2: '…och den som jobbar med det här', roll: 'ROLL' },
-  no: { ovan: 'I DETTE HVELVET', brygga1: 'Møt de som jobber her', brygga2: '…og den som jobber med dette', roll: 'ROLLE' },
+  sv: { ovan: 'I DET HÄR VALVET', brygga1: 'Träffa de som jobbar här', brygga2: '…och den som jobbar med det här', roll: 'ROLL', valkommen: 'VÄLKOMMEN' },
+  no: { ovan: 'I DETTE HVELVET', brygga1: 'Møt de som jobber her', brygga2: '…og den som jobber med dette', roll: 'ROLLE', valkommen: 'VELKOMMEN' },
 } as const
 const t = computed(() => TEXT[props.sprak] ?? TEXT.sv)
 const arKort = computed(() => props.steg === 'kortA' || props.steg === 'kortB')
-const varaktighet = computed(() => props.ms ?? (arKort.value ? 1600 : 1800))
+const arValkommen = computed(() => props.steg === 'valkommen')
+const varaktighet = computed(() => props.ms ?? (arValkommen.value ? 2000 : arKort.value ? 1600 : 1800))
+/** Loggan gick inte att ladda → bara text. */
+const loggaFel = ref(false)
 
 let timer: ReturnType<typeof setTimeout> | null = null
 let klar = false
@@ -56,8 +65,18 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="bk" :class="arKort ? 'bk--kort' : 'bk--brygga'" :style="{ '--valv': valvfarg }" @pointerdown="done">
-    <template v-if="!arKort">
+  <div
+    class="bk"
+    :class="arValkommen ? 'bk--valkommen' : arKort ? 'bk--kort' : 'bk--brygga'"
+    :style="{ '--valv': valvfarg }"
+    @pointerdown="done"
+  >
+    <template v-if="arValkommen">
+      <img v-if="logga && !loggaFel" class="bk__logga" :src="logga" alt="" draggable="false" @error="loggaFel = true" />
+      <div class="bk__ovan bk__ovan--valkommen">{{ t.valkommen }}</div>
+      <div class="bk__rad bk__rad--valkommen"><span>{{ grupp }}</span></div>
+    </template>
+    <template v-else-if="!arKort">
       <div class="bk__ovan">{{ t.ovan }}</div>
       <div class="bk__rad"><span :key="steg">{{ steg === 'brygga1' ? t.brygga1 : t.brygga2 }}</span></div>
     </template>
@@ -91,6 +110,12 @@ onUnmounted(() => {
 .bk__tejp { position: absolute; top: -1.6vw; left: 50%; width: 11vw; height: 3vw; margin-left: -5.5vw; background: var(--valv); opacity: 0.85; transform: rotate(-4deg); }
 .bk__lapp small { display: block; font-family: 'XY Plex Mono', monospace; font-weight: 700; font-size: 1.7vw; letter-spacing: 0.25em; color: #2c3320; }
 .bk__lapp b { display: block; margin-top: 1vw; font-family: 'XY Oswald', sans-serif; font-weight: 700; font-size: 9.5vw; line-height: 1; letter-spacing: 0.03em; color: #1d2214; }
+/* valkommen: loggan ovanför, "VÄLKOMMEN" + "GRUPP SORK" under (samma typsnitt och färger som bryggorna) */
+.bk__logga { position: absolute; left: 50%; top: 5%; width: auto; height: 48%; transform: translateX(-50%);
+  image-rendering: auto; filter: drop-shadow(0 0 2.2vw rgba(255, 149, 0, 0.35)); animation: bk-pop 0.35s cubic-bezier(0.2, 0.9, 0.2, 1.2) both; }
+.bk__ovan--valkommen { top: 54%; }
+.bk__rad--valkommen { top: 61%; font-size: 7.4vw; }
+@keyframes bk-pop { from { transform: translateX(-50%) scale(0.6); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
 @keyframes bk-skriv { to { clip-path: inset(0 0 0 0); } }
 @keyframes bk-slag {
   from { transform: translate(-50%, -50%) rotate(-7deg) scale(1.35); opacity: 0; }
@@ -99,5 +124,6 @@ onUnmounted(() => {
 @media (prefers-reduced-motion: reduce) {
   .bk__rad span { animation: none; clip-path: none; }
   .bk__lapp { animation: none; }
+  .bk__logga { animation: none; }
 }
 </style>

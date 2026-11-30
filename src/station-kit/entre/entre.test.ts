@@ -676,6 +676,52 @@ describe('entrén — synkIntro (två skärmar väntar in varandra och spelar se
     expect(e.state.redo.B).toBe(false)
   })
 
+  /** Rotationen på med en grupp från regi (station3/group), ev. med gruppnamn. */
+  function ledareMedGrupp(gruppnamn?: string | null) {
+    __resetRotationForTest()
+    __resetEntreForTest(() => seededRng(3))
+    let deliver: (t: string, p: { toString(): string }) => void = () => {}
+    const client: RotationClient = {
+      publish: () => {},
+      subscribe: () => {},
+      on: ((ev: string, cb: (...a: never[]) => void) => {
+        if (ev === 'message') deliver = cb as unknown as typeof deliver
+      }) as RotationClient['on'],
+    }
+    initRotation({ stationN: 3, enabled: true, mqttUrl: '' }, client)
+    const msg: Record<string, unknown> = { session_id: 7, round: 1, group: 1, members: group(6) }
+    if (gruppnamn !== undefined) msg.group_name = gruppnamn
+    deliver('station3/group', { toString: () => JSON.stringify(msg) })
+    const b = bus()
+    const e = initEntre({ stationN: 3, config: SYNK })
+    e.setScreen({ side: 'A', leader: true })
+    e.attachTransport(b.endpoint())
+    e.setIntroAvailable(true)
+    const foljare = b.endpoint()
+    const fran: { kind: string; payload: Record<string, unknown> }[] = []
+    foljare.subscribe((m) => fran.push(m as (typeof fran)[number]))
+    return { e, foljare, fran }
+  }
+
+  it('gruppen har namn (group_name) → sekvensen börjar med välkomstflashen, sedan introt', () => {
+    const { e, foljare, fran } = ledareMedGrupp('sork')
+    e.start()
+    foljare.send({ kind: 'entre:redo', payload: { run: e.state.run, side: 'B' } })
+    expect(e.state.seq?.steg).toBe('valkommen')
+    expect(fran.some((m) => m.kind === 'entre:seq' && m.payload.steg === 'valkommen')).toBe(true)
+    foljare.send({ kind: 'entre:seqNext', payload: { run: e.state.run, steg: 'valkommen' } })
+    expect(e.state.seq?.steg).toBe('intro')
+  })
+
+  it('utan gruppnamn (DB nere / äldre regi) hoppas välkomstflashen över', () => {
+    for (const namn of [undefined, null, '  ']) {
+      const { e, foljare } = ledareMedGrupp(namn)
+      e.start()
+      foljare.send({ kind: 'entre:redo', payload: { run: e.state.run, side: 'B' } })
+      expect(e.state.seq?.steg).toBe('intro')
+    }
+  })
+
   it('utan synkIntro (eller en delad skärm) beter sig entrén som förut', () => {
     __resetRotationForTest()
     __resetEntreForTest(() => seededRng(5))

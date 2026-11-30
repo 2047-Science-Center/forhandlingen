@@ -12,6 +12,7 @@
  */
 import { ref, computed, watch } from 'vue'
 import { useRotation } from './rotation'
+import { gruppEtikett } from './grupp'
 import RotationByte from './RotationByte.vue'
 import OperatorPanel from './OperatorPanel.vue'
 
@@ -27,6 +28,8 @@ withDefaults(
 
 const rot = useRotation()
 const s = rot.state
+/** "GRUPP SORK" (eller "GRUPP 2" utan namn) — Josef 2026-11-30. */
+const gruppRubrik = computed(() => gruppEtikett(s.groupName, s.group) ?? 'Gruppen')
 
 const picking = ref(false)
 watch(
@@ -61,7 +64,7 @@ function pick(g: number): void {
     <div v-else class="rot__lek">
       <header class="rot__lek-head">
         <span class="rot__lek-tag">LEK</span>
-        <span>Testgrupp {{ s.group }} — bra jobbat, ni är klara med stationen!</span>
+        <span>{{ gruppRubrik }} — bra jobbat, ni är klara med stationen!</span>
       </header>
       <div class="rot__lek-slot">
         <slot name="lek">
@@ -80,7 +83,7 @@ function pick(g: number): void {
       <p class="rot__picker-title">Manuellt gruppval</p>
       <div class="rot__picker-row">
         <button v-for="g in groupCount" :key="g" class="rot__picker-btn" @click="pick(g)">
-          Testgrupp {{ g }}
+          Grupp {{ g }}
         </button>
       </div>
     </div>

@@ -5,7 +5,7 @@
  *   attract ──start()──▶ intro ──introDone()──▶ rollval ──clipsDone()──▶ valet ──(alla röstat)──▶ vantar ─▶ utfall ──finish()──▶ klar
  *
  *   synkIntro (två skärmar): attract ──start()──▶ redo (väntar på andra sidan) ──båda redo──▶ sekvens
- *   (stationsintro + rollsekvens, ledaren leder: entre:seq {steg, at}) ──sista steget──▶ valet …
+ *   (valkommen "GRUPP SORK" + stationsintro + rollsekvens, ledaren leder: entre:seq {steg, at}) ──sista steget──▶ valet …
  *
  * Koppla in i en station (samma i alla appar):
  *   1. initEntre({ stationN, config, mqttUrl }) en gång vid start (efter initRotation).
@@ -38,7 +38,12 @@ import type {
 export type EntreStep = 'attract' | 'redo' | 'sekvens' | 'intro' | 'rollval' | 'valet' | 'vantar' | 'utfall' | 'klar'
 
 /** Stegen i den synkade sekvensen (synkIntro): stationsintrot + rollsekvensen. */
-export type SeqSteg = 'intro' | 'brygga1' | 'kortA' | 'klippA' | 'brygga2' | 'kortB' | 'klippB'
+/**
+ * `valkommen` (Josef 2026-11-30): gruppens namn + logga ("GRUPP SORK") i ~2 s när båda sidor står rätt, före
+ * introt. Bara när regi skickat ett gruppnamn (station<N>/group group_name) — utan namn (manuellt val, DB nere,
+ * pilot) hoppas den över; ankomsten visar då "GRUPP 2".
+ */
+export type SeqSteg = 'valkommen' | 'intro' | 'brygga1' | 'kortA' | 'klippA' | 'brygga2' | 'kortB' | 'klippB'
 const ROLLSEKVENS: SeqSteg[] = ['brygga1', 'kortA', 'klippA', 'brygga2', 'kortB', 'klippB']
 
 interface Msg {
@@ -331,9 +336,14 @@ function stoppaRedoTimer(): void {
   if (redoTimer) clearInterval(redoTimer)
   redoTimer = null
 }
-/** Stegen i den här körningens sekvens: intro (om filen finns) + rollsekvensen (om klipp + rollkort). */
+/**
+ * Stegen i den här körningens sekvens: välkomstflashen (om gruppen har namn) + intro (om filen finns) +
+ * rollsekvensen (om klipp + rollkort).
+ */
 function seqOrdning(): SeqSteg[] {
-  const ut: SeqSteg[] = state.introAvailable ? ['intro'] : []
+  const ut: SeqSteg[] = []
+  if (rotation.state.phase !== 'off' && rotation.state.group != null && rotation.state.groupName) ut.push('valkommen')
+  if (state.introAvailable) ut.push('intro')
   if (cfg().clips !== false && cfg().rollkort) ut.push(...ROLLSEKVENS)
   return ut
 }

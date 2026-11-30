@@ -4,7 +4,8 @@
  * Kontrakt: xy-arkitektur/XY-ROTATION.md ("Stationssidans kontrakt").
  * Topics:   xy-rigg/SOM.md ("Parallell stationsrotation", spikad 2026-11-17).
  *
- *   station<N>/group  regi → station (retained)  {session_id, round, group, members:[{band_id,name,gender}]}
+ *   station<N>/group  regi → station (retained)  {session_id, round, group, group_name?, members:[{band_id,name,gender}]}
+ *                     group_name = gruppens djurnamn ur test_groups ("sork"), null utan DB (SOM.md 2026-11-30)
  *                     round 0 / group null = ingen aktiv rotation
  *   station<N>/done   station → regi             {session_id, round, group, side?}  (slutet av skarpt läge)
  *                     side = bara på DELADE stationer (st2: två sidor, två spel) — varje sida sitt done
@@ -31,6 +32,8 @@ export interface GroupMessage {
   session_id: SessionId | null
   round: number
   group: number | null
+  /** Gruppens djurnamn ur test_groups (gemener, t.ex. "sork"). null/saknas = bara numret (SOM.md 2026-11-30). */
+  group_name?: string | null
   members?: GroupMember[]
   /** Gruppens klippset ur DB (group_assignments, datasets.set_id, 1-baserat). SOM.md "Klippset per grupp". */
   set_id?: number | null

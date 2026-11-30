@@ -55,6 +55,8 @@ const state = reactive({
   sessionId: null as SessionId | null,
   round: 0,
   group: null as number | null,
+  /** Gruppens djurnamn (station<N>/group group_name, gemener) — null = bara numret (manuellt val, DB nere). */
+  groupName: null as string | null,
   members: [] as GroupMember[],
   /** Gruppen valdes för hand (fallback) i stället för via regi. */
   manual: false,
@@ -175,6 +177,7 @@ function onGroup(m: GroupMessage): void {
   const members = Array.isArray(m.members) ? m.members : []
   state.setId = typeof m.set_id === 'number' && m.set_id > 0 ? m.set_id : null
   state.femaleRole = m.female_role === 'A' || m.female_role === 'B' ? m.female_role : null
+  state.groupName = typeof m.group_name === 'string' && m.group_name.trim() ? m.group_name.trim().toLowerCase() : null
 
   // Ingen aktiv rotation (regi idle/reset). En grupp som kör får köra klart.
   if (!round || group == null) {
@@ -316,6 +319,7 @@ function pickManual(group: number): void {
   clearManualTimer()
   state.round = round
   state.group = group
+  state.groupName = null // manuellt val: bara numret ("GRUPP 2"), ingen flash
   state.members = []
   state.setId = null
   state.femaleRole = null
@@ -484,6 +488,7 @@ export function __resetRotationForTest(): void {
     sessionId: null,
     round: 0,
     group: null,
+    groupName: null,
     members: [],
     setId: null,
     femaleRole: null,
