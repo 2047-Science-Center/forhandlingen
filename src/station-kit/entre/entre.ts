@@ -487,6 +487,8 @@ function skipVote(): void {
 }
 
 function setVoteMode(m: VoteMode, broadcast = true): void {
+  // Bandlöst (Josef 2026-11-30: "allt körs utan band"): inga band-/läsartexter för deltagarna — RFID-rösten går inte att slå på.
+  if (state.bandlost && m === 'rfid') return
   if (state.voteMode === m) return
   state.voteMode = m
   if (m === 'rfid') ensureMqtt()
@@ -598,7 +600,7 @@ export function initEntre(o: EntreOptions): Entre {
   opts = o
   state.bandlost = o.bandlost ?? (o.config.voteMode ?? 'skarm') === 'skarm'
   const grund: VoteMode = o.bandlost == null ? (o.config.voteMode ?? 'skarm') : o.bandlost ? 'skarm' : 'rfid'
-  state.voteMode = voteModeFromUrl(grund)
+  state.voteMode = state.bandlost ? 'skarm' : voteModeFromUrl(grund)
   state.run = runKey.value
   if (state.voteMode === 'rfid') ensureMqtt()
   void probeIntro(o.config.introClip)

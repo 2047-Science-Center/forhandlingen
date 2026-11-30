@@ -395,6 +395,18 @@ describe('entrén — bandlöst läge (station-kit/band, v49)', () => {
     expect(e.personer.value.map((p) => p.band_id).sort()).toEqual(VIRTUELLA.map((m) => m.band_id).sort())
   })
 
+  it('bandlöst: RFID-rösten (band-/läsartexterna) går inte att slå på — varken via meny eller andra skärmen', () => {
+    __resetRotationForTest()
+    __resetEntreForTest()
+    const e = initEntre({ stationN: 3, config: CONFIG, bandlost: true })
+    e.setVoteMode('rfid')
+    expect(e.state.voteMode).toBe('skarm')
+    const b = bus()
+    e.attachTransport(b.endpoint())
+    b.endpoint().send({ kind: 'entre:mode', payload: { run: e.state.run, mode: 'rfid' } })
+    expect(e.state.voteMode).toBe('skarm')
+  })
+
   it('band (bandlost=false) → rfid-läget, även om stationens config säger skärm', () => {
     __resetRotationForTest()
     __resetEntreForTest()

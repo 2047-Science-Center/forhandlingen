@@ -238,7 +238,7 @@ function toggleMode(): void {
     </template>
 
     <!-- VALET, rfid-läge: två bilder, NEJ-läsaren = vänster, JA-läsaren = höger -->
-    <div v-else-if="s.step === 'valet' && s.voteMode === 'rfid'" class="en__stage en__decide">
+    <div v-else-if="s.step === 'valet' && s.voteMode === 'rfid' && !s.bandlost" class="en__stage en__decide">
       <h2 class="en__question ink-strong">Vilken roll vill du ha?</h2>
       <p class="en__muted">Bippa ditt band på läsaren under den roll du vill ha.</p>
       <div class="en__split">
@@ -309,7 +309,7 @@ function toggleMode(): void {
       Röst: {{ s.voteMode === 'rfid' ? 'RFID' : 'skärm' }}{{ s.bandlost ? ' · bandlöst' : '' }} ▾
     </button>
     <div v-if="visaFac && menu" class="en__fac" @click.stop>
-      <button class="en__fac-item" @click="toggleMode">Byt till {{ s.voteMode === 'rfid' ? 'skärm' : 'RFID' }}</button>
+      <button v-if="!s.bandlost" class="en__fac-item" @click="toggleMode">Byt till {{ s.voteMode === 'rfid' ? 'skärm' : 'RFID' }}</button>
       <button
         v-if="['redo', 'sekvens', 'rollval', 'valet', 'vantar'].includes(s.step)"
         class="en__fac-item"
