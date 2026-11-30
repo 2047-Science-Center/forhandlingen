@@ -133,7 +133,7 @@ onUnmounted(clearGuard)
         @ended="nasta"
         @error="nasta"
       />
-      <Undertext v-if="aktivOverlay" :rader="aktivOverlay.undertext" :tid="tid" :sprak="props.sprak ?? 'sv'" />
+      <Undertext v-if="aktivOverlay" :rader="aktivOverlay.undertext" :tid="tid" :sprak="props.sprak ?? 'sv'" :bild="16 / 9" />
       <span class="rs__roll">{{ props.rollnamn[klippIdx] }}</span>
     </div>
   </div>
