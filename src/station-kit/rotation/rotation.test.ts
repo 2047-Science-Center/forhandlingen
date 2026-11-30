@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { initRotation, tagResult, __resetRotationForTest } from './rotation'
+import { initRotation, tagResult, __resetRotationForTest, __setRotationStorageForTest, BORJA_OM } from './rotation'
 import type { RotationClient } from './types'
 
 /** Fejk-broker: fångar publiceringar och låter testet leverera meddelanden. */
@@ -31,6 +31,7 @@ const group = (round: number, g: number | null, sid: string | null = 's1') => ({
 describe('rotation (stationssidan)', () => {
   beforeEach(() => {
     __resetRotationForTest()
+    __setRotationStorageForTest(fakeStorage()) // egen tom "sessionStorage" per test (Node 25 har en riktig, delad)
     try {
       localStorage.clear()
     } catch {
@@ -129,5 +130,179 @@ describe('rotation (stationssidan)', () => {
     expect(r.state.phase).toBe('group')
     expect(r.state.round).toBe(4) // G1 står på st2 i runda 4
     vi.useRealTimers()
+  })
+})
+
+/* --- Ren omstart + operatörspanelen (Josef 2026-11-30) --------------------------------------------- */
+
+function fakeStorage() {
+  const m = new Map<string, string>()
+  return {
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, v),
+    removeItem: (k: string) => void m.delete(k),
+    m,
+  }
+}
+
+/** Fejk-transport (appens skärm↔skärm): två skärmar delar samma "kabel", ingen eko till avsändaren. */
+function fakeBus() {
+  const subs = new Set<(m: { kind: string; payload: unknown }) => void>()
+  const sent: { kind: string; payload: unknown }[] = []
+  const t = () => {
+    let mine: ((m: { kind: string; payload: unknown }) => void) | null = null
+    return {
+      send: (m: { kind: string; payload: unknown }) => {
+        sent.push(m)
+        subs.forEach((h) => h !== mine && h(m))
+      },
+      subscribe: (h: (m: { kind: string; payload: unknown }) => void) => {
+        mine = h
+        subs.add(h)
+        return () => subs.delete(h)
+      },
+    }
+  }
+  return { t, sent, deliver: (m: { kind: string; payload: unknown }) => subs.forEach((h) => h(m)) }
+}
+
+describe('rotation: ren omstart + operatörspanelen', () => {
+  beforeEach(() => __resetRotationForTest())
+
+  function spelaKlart(f: ReturnType<typeof fakeClient>, r: ReturnType<typeof initRotation>, round: number, g: number) {
+    f.deliver(`station${N}/group`, group(round, g))
+    r.begin()
+    r.markSkarp()
+    r.finishSkarp()
+    expect(r.state.phase).toBe('lek')
+  }
+
+  it('regi nollställd (round 0) + samma körning/runda/grupp igen → gruppskärmen, inte lek', () => {
+    const st = fakeStorage()
+    __setRotationStorageForTest(st)
+    const f = fakeClient()
+    const r = initRotation({ stationN: N, enabled: true, mqttUrl: '' }, f.client)
+    spelaKlart(f, r, 1, 4)
+    f.deliver(`station${N}/group`, group(0, null, null))
+    expect(r.state.phase).toBe('waiting')
+    expect(st.m.size).toBe(0)
+    f.deliver(`station${N}/group`, group(1, 4))
+    expect(r.state.phase).toBe('group')
+  })
+
+  it('tömd retained grupp (tom payload) räknas som nollställning', () => {
+    const st = fakeStorage()
+    __setRotationStorageForTest(st)
+    const h: ((t: string, p: { toString(): string }) => void)[] = []
+    const client = {
+      publish: () => undefined,
+      subscribe: () => undefined,
+      on: (ev: string, cb: (t: string, p: { toString(): string }) => void) => void (ev === 'message' && h.push(cb)),
+    } as unknown as RotationClient
+    const raw = (topic: string, s: string) => h.forEach((cb) => cb(topic, { toString: () => s }))
+    const r = initRotation({ stationN: N, enabled: true, mqttUrl: '' }, client)
+    raw(`station${N}/group`, JSON.stringify(group(2, 1)))
+    r.begin()
+    r.finishSkarp()
+    expect(st.m.size).toBe(1)
+    raw(`station${N}/group`, '')
+    expect(r.state.phase).toBe('waiting')
+    expect(st.m.size).toBe(0)
+  })
+
+  it('omladdning av fliken (samma sessionStorage) → lek; kall start (ny lagring) → gruppskärmen', () => {
+    const st = fakeStorage()
+    __setRotationStorageForTest(st)
+    let f = fakeClient()
+    let r = initRotation({ stationN: N, enabled: true, mqttUrl: '' }, f.client)
+    spelaKlart(f, r, 3, 2)
+    // omladdning: modulen startar om, samma lagring
+    __resetRotationForTest()
+    __setRotationStorageForTest(st)
+    f = fakeClient()
+    r = initRotation({ stationN: N, enabled: true, mqttUrl: '' }, f.client)
+    f.deliver(`station${N}/group`, group(3, 2))
+    expect(r.state.phase).toBe('lek')
+    // kall start: ny Chromium-process = tom sessionStorage
+    __resetRotationForTest()
+    __setRotationStorageForTest(fakeStorage())
+    f = fakeClient()
+    r = initRotation({ stationN: N, enabled: true, mqttUrl: '' }, f.client)
+    f.deliver(`station${N}/group`, group(3, 2))
+    expect(r.state.phase).toBe('group')
+  })
+
+  it('ny grupp/runda rensar en gammal markering', () => {
+    const st = fakeStorage()
+    __setRotationStorageForTest(st)
+    const f = fakeClient()
+    const r = initRotation({ stationN: N, enabled: true, mqttUrl: '' }, f.client)
+    spelaKlart(f, r, 1, 4)
+    f.deliver(`station${N}/group`, group(2, 3))
+    expect(r.state.phase).toBe('group')
+    expect(st.m.size).toBe(0)
+  })
+
+  it('borjaOm: lek → gruppskärmen med samma runda/grupp, ingen publicering till regi, andra skärmen följer', () => {
+    const st = fakeStorage()
+    __setRotationStorageForTest(st)
+    const bus = fakeBus()
+    const f = fakeClient()
+    const r = initRotation({ stationN: N, enabled: true, mqttUrl: '' }, f.client)
+    r.attachTransport(bus.t())
+    // den andra skärmen (samma station, ingen sida) lyssnar på samma transport
+    const annan: string[] = []
+    bus.t().subscribe((m) => annan.push(m.kind))
+    spelaKlart(f, r, 2, 3)
+    expect(r.kanBorjaOm()).toBe(true)
+    const fore = f.published.length
+    expect(r.borjaOm()).toBe(true)
+    expect(r.state.phase).toBe('group')
+    expect(r.state.round).toBe(2)
+    expect(r.state.group).toBe(3)
+    expect(st.m.size).toBe(0)
+    expect(f.published.length).toBe(fore) // regi rörs inte
+    expect(annan).toEqual([BORJA_OM])
+    // gruppen spelar igen → nytt done för samma runda
+    r.begin()
+    r.finishSkarp()
+    expect(f.published.filter((p) => p.topic === `station${N}/done`)).toHaveLength(2)
+  })
+
+  it('borjaOm från andra skärmen: samma sida + samma runda → gruppskärmen; annan sida/runda ignoreras', () => {
+    __setRotationStorageForTest(fakeStorage())
+    const bus = fakeBus()
+    const f = fakeClient()
+    const r = initRotation({ stationN: N, enabled: true, mqttUrl: '', side: 'A' }, f.client)
+    r.attachTransport(bus.t())
+    spelaKlart(f, r, 1, 2)
+    bus.deliver({ kind: BORJA_OM, payload: { side: 'B', key: 's1:1:2' } })
+    expect(r.state.phase).toBe('lek')
+    bus.deliver({ kind: BORJA_OM, payload: { side: 'A', key: 's1:9:2' } })
+    expect(r.state.phase).toBe('lek')
+    bus.deliver({ kind: BORJA_OM, payload: { side: 'A', key: 's1:1:2' } })
+    expect(r.state.phase).toBe('group')
+  })
+
+  it('borjaOm utan grupp (väntläge) gör ingenting', () => {
+    const f = fakeClient()
+    const r = initRotation({ stationN: N, enabled: true, mqttUrl: '' }, f.client)
+    expect(r.state.phase).toBe('waiting')
+    expect(r.kanBorjaOm()).toBe(false)
+    expect(r.borjaOm()).toBe(false)
+    expect(r.state.phase).toBe('waiting')
+  })
+
+  it('operatörspanelens översikt: alla stationers retained mode + group', () => {
+    const f = fakeClient()
+    const r = initRotation({ stationN: N, enabled: true, mqttUrl: '' }, f.client)
+    f.deliver('station1/group', group(2, 4, 's9'))
+    f.deliver('station1/mode', { mode: 'skarp' })
+    f.deliver('station2/mode', { mode: 'lek', side: 'A' })
+    f.deliver('station2/mode', { mode: 'tutorial', side: 'B' })
+    f.deliver('station4/group', group(0, null, null))
+    expect(r.state.ovriga[1]).toMatchObject({ round: 2, group: 4, sessionId: 's9', mode: 'skarp' })
+    expect(r.state.ovriga[2].modes).toEqual({ A: 'lek', B: 'tutorial' })
+    expect(r.state.ovriga[4]).toMatchObject({ round: 0, group: null })
   })
 })

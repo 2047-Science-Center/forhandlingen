@@ -7,11 +7,13 @@
  *             tryck för att börja" + sidindelningen och anropar begin().
  *   lek     — lila lek-läge efter skarpt; stationens lek läggs i slot "lek"
  *   bytet   — RotationByte: rotationsfilmen (~8 s) ovanpå gruppskärmen när regi startar nästa runda
+ *   alltid  — OperatorPanel: håll nedre högra hörnet 3 s → stationernas läge + "Börja om stationen"
  * I 'running'/'off' renderas ingenting — appen syns som vanligt.
  */
 import { ref, computed, watch } from 'vue'
 import { useRotation } from './rotation'
 import RotationByte from './RotationByte.vue'
+import OperatorPanel from './OperatorPanel.vue'
 
 withDefaults(
   defineProps<{
@@ -44,6 +46,7 @@ function pick(g: number): void {
 
 <template>
   <RotationByte />
+  <OperatorPanel />
   <div v-if="visible" class="rot" :class="`rot--${s.phase}`">
     <!-- VÄNTAR på regi -->
     <div v-if="s.phase === 'waiting'" class="rot__stage">
@@ -211,7 +214,8 @@ function pick(g: number): void {
 /* --- manuellt val --- */
 .rot__manual-btn {
   position: absolute;
-  right: 0.8rem;
+  /* Inte i nedre högra hörnet: där ligger operatörspanelens hörngest (64 px, OperatorPanel.vue). */
+  right: 5.5rem;
   bottom: 0.8rem;
   font-family: var(--font-mono, monospace);
   font-size: 0.85rem;

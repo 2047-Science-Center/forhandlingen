@@ -55,8 +55,22 @@ describe('station-kit/ljus', () => {
     l.lage('tutorial')
     l.lage('tutorial')
     const ug = f.sent.filter((m) => m.topic === 'station1/underglow')
-    expect(ug.at(-1)!.payload.segments[0]).toMatchObject({ color: FARG.tutorial, effekt: 'static' })
+    expect(ug.at(-1)!.payload.segments[0]).toMatchObject({ color: FARG.sidaA, effekt: 'static' })
     expect(ug.filter((m) => m.payload.lage === 'tutorial')).toHaveLength(1)
+  })
+
+  it('tutorial (intro/instruktioner/övning) lyser i SIDFÄRGERNA, aldrig blått; skarp byter till orange (Josef 2026-11-30)', () => {
+    expect(lageLook('tutorial', 'A')).toEqual({ color: FARG.sidaA, effekt: 'static' })
+    expect(lageLook('tutorial', 'A.lur2')).toEqual({ color: FARG.sidaA, effekt: 'static' })
+    expect(lageLook('tutorial', 'B')).toEqual({ color: FARG.sidaB, effekt: 'static' })
+    expect(lageLook('tutorial', 'puls')).toEqual({ color: FARG.sidaA, effekt: 'static' })
+    expect(lageLook('tutorial', 'gyro')).toEqual({ color: FARG.sidaB, effekt: 'static' })
+    expect(lageLook('tutorial', 'falt.1a')).toEqual({ color: FARG.amberDim, effekt: 'static' })
+    for (const id of ['A', 'B', 'valdi', 'falt.2b']) {
+      expect(lageLook('tutorial', id).color).not.toBe(FARG.tutorial)
+      expect(lageLook('startsida', id).color).not.toBe(FARG.tutorial)
+    }
+    expect(lageLook('skarp', 'A')).toEqual({ color: FARG.skarp, effekt: 'static' })
   })
 
   it('trailern går före stationens läge (dämpad amber fast), sedan tillbaka', () => {

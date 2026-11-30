@@ -30,7 +30,8 @@ export const VALVFARG: Record<Valv, string> = {
  * Samma färg överallt; två värden per sida eftersom WS2812 återger vitt kallt:
  *  - `skarm` = skärmarna (entréns ankomstvy/namnkolumner, incheckningen, 3D-bildens sidor:
  *    CSS-variablerna --entre-side-a/-b och public/entre/sidor-3d.html DEFAULT_COLORS)
- *  - `led`   = underglow (station<N>/underglow i läget `startsida`), varmare för att se varmvit ut på slingan.
+ *  - `led`   = underglow (station<N>/underglow i lägena `startsida` och `tutorial`), varmare för att se varmvit ut
+ *              på slingan. Sidfärgerna lyser från entrén genom intro, instruktioner och övning (Josef 2026-11-30).
  */
 export const SIDFARG = {
   A: { namn: 'varmvitt', skarm: '#fff1d6', led: '#ffd9a0' },
@@ -101,6 +102,8 @@ export const STANDARDSLINGA: Record<string, [number, number]> = {
 export const RUNT: readonly string[] = ['A.1', 'A.2', 'A.3', 'B.1', 'B.2', 'B.3']
 
 export const FARG = {
+  /** Ljusblått — bara kvar som färgnamn i underglow-spåren (instruktionsfilmen, regi). Läget `tutorial` lyser
+   *  INTE längre blått på underglow (Josef 2026-11-30, se lageLook). Skärmens blå övningstema är kvar. */
   tutorial: '#35e0d0',
   skarp: '#ff9500',
   lek: '#b06cff',
@@ -129,7 +132,8 @@ export const FARG = {
  *  startsida    sidfärg A varmvitt / B magenta (sidaForSegment) vid ankomsten; segment utan sida → amber chase
  *  sidaBlink    "Så här blev det" (entrén, steget utfall): sidfärg A varmvitt / B magenta BLINKAR så att man
  *               ser var man ska stå; segment utan sida (st4 fält) → bärnsten blink (Josef 2026-11-28)
- *  tutorial     ljusblå fast
+ *  tutorial     intro/instruktioner/övning: SIDFÄRGERNA fast (A varmvitt / B magenta, som startsida) — inget blått
+ *               på underglow (Josef 2026-11-30); segment utan sida (st2 valdi, st4 fält) → dämpad bärnsten fast
  *  skarp        orange fast
  *  varning      orange andning (tiden ≤15 s)
  *  sista        orange blink (≤5 s)
@@ -176,8 +180,13 @@ export function lageLook(lage: Lage, segmentId = ''): Look {
       if (!sida) return { color: FARG.amber, effekt: 'blink' }
       return { color: sida === 'B' ? FARG.sidaB : FARG.sidaA, effekt: 'blink' }
     }
-    case 'tutorial':
-      return { color: FARG.tutorial, effekt: 'static' }
+    case 'tutorial': {
+      // Inget blått på underglow (Josef 2026-11-30): från entrén genom intro, instruktioner och övning visar
+      // vagnen SIDORNA, så att man hela tiden ser var man ska stå. Först skarpt läge byter färg (orange).
+      const sida = sidaForSegment(segmentId)
+      if (!sida) return { color: FARG.amberDim, effekt: 'static' }
+      return { color: sida === 'B' ? FARG.sidaB : FARG.sidaA, effekt: 'static' }
+    }
     case 'skarp':
       return { color: FARG.skarp, effekt: 'static' }
     case 'varning':
@@ -339,6 +348,7 @@ export function regiLook(fas: string | null, valv: Valv): Look | null {
  * Rotationens fas/läge (station-kit/rotation) → stationens läge. Strängar i stället för
  * rotationens typer så att modulen inte beror på rotationen (st4 saknar den).
  *   off/waiting → null (följ regi), group → startsida (sidfärgerna A/B, XY-PLATSER), running → tutorial|skarp, lek → lek.
+ *   (`tutorial` lyser också i sidfärgerna — underglow byter först vid skarp, Josef 2026-11-30.)
  */
 export function lageFranRotation(phase: string, mode: string | null): Lage | null {
   switch (phase) {

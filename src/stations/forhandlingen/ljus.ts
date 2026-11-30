@@ -100,7 +100,8 @@ const STALL_ER: readonly string[] = ['attract', 'redo', 'utfall']
  * Stationens läge (bas). Rotationen på → dess fas/läge (lageFranRotation, skickas in).
  * Rotationen av (pilot) → appens egna faser: attract/reset = null (vila/regi),
  * entré + onboarding = tutorial, skarpt spel = skarp.
- * Under entrén: "ställ er på rätt sida" = startsida (sidfärgerna), rollklippen och valet = tutorial (mint).
+ * Under entrén: "ställ er på rätt sida" = startsida (sidfärgerna), rollklippen och valet = tutorial — som också
+ * lyser i sidfärgerna på underglow sedan 2026-11-30 (kanon lageLook; skärmens UI är fortfarande mint/blått).
  */
 export function appLage(o: {
   rotationPa: boolean

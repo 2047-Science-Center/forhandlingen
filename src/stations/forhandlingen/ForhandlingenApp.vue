@@ -248,6 +248,7 @@ const ACTIVITY_EVENTS = ['pointerdown', 'mousedown', 'click', 'keydown', 'touchs
 onMounted(() => {
   store.init()
   entre.attachTransport(store.transport())
+  rotation.attachTransport(store.transport()) // operatörspanelens "börja om" når stationens andra skärm
   if (hopp) {
     entered.value = true
     if (store.view !== 'lag2') store.onbGoto(hopp, Date.now() + 600)

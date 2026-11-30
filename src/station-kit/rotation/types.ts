@@ -51,6 +51,15 @@ export type RotationPhase = 'off' | 'waiting' | 'group' | 'running' | 'lek'
 /** Läget som publiceras på station<N>/mode. */
 export type RotationMode = 'tutorial' | 'skarp' | 'lek'
 
+/**
+ * Appens skärm↔skärm-transport (station-kit/adapters Transport uppfyller den) — bara för operatörspanelens
+ * "börja om", så att stationens andra skärm följer med. Valfri: utan transport börjar bara den här skärmen om.
+ */
+export interface RotationTransport {
+  send(msg: { kind: string; payload: unknown }): void
+  subscribe(handler: (msg: { kind: string; payload: unknown }) => void): () => void
+}
+
 /** Minimal MQTT-yta modulen behöver (mqtt.js-klienten uppfyller den; injicerbar i test). */
 export interface RotationClient {
   publish(topic: string, payload: string, opts?: { retain?: boolean }): unknown

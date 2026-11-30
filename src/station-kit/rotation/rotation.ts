@@ -22,6 +22,16 @@
  * DELAD station (options.side satt, st2): sidorna är två halvor med var sitt spel. Varje
  * sida skickar done {…, side} och går till lek själv; den andra sidans done ignoreras
  * (halva stationen kan vara lila medan andra halvan fortfarande är orange).
+ *
+ * REN OMSTART (Josef 2026-11-30): done-markeringen ("den här rundan är spelad") bor i sessionStorage, inte
+ * localStorage. Den överlever en omladdning av fliken men inte en kall start (ny Chromium-process: regis
+ * Starta, kiosk-omstart, NUC-omstart). Den rensas också när regi nollställer (station<N>/group med round 0
+ * eller tom) och när gruppen byts. Förr låg markeringen kvar i localStorage, och samma körning/runda/grupp
+ * igen (regi nollställd + samma klass startad igen) tog stationen direkt till lek.
+ *
+ * OPERATÖRSPANELEN (OperatorPanel.vue, håll nedre högra hörnet 3 s): borjaOm() = "Börja om stationen (samma
+ * runda)" → gruppskärmen igen med samma runda/grupp, regi rörs inte. attachTransport(appens transport) gör
+ * att stationens andra skärm följer med. state.ovriga = alla stationers retained station<N>/mode + /group.
  */
 import { reactive, readonly } from 'vue'
 import mqtt from 'mqtt'
@@ -32,6 +42,7 @@ import type {
   RotationMode,
   RotationOptions,
   RotationPhase,
+  RotationTransport,
   SessionId,
 } from './types'
 
@@ -63,11 +74,36 @@ const state = reactive({
    * gruppskärmen och anropar byteKlar() efteråt. null = inget byte (första rundan, omstart, reset).
    */
   byte: null as { station: number; round: number; fran: number } | null,
+  /** Den här skärmens sida på en delad station (options.side), annars null. */
+  side: null as 'A' | 'B' | null,
+  /**
+   * Alla stationers läge (operatörspanelen): retained station<N>/mode + station<N>/group, nyckel = stationsnumret.
+   * `modes` per sida på delade stationer (retained håller bara senaste sidan, SOM.md).
+   */
+  ovriga: {} as Record<number, StationStatus>,
 })
+
+/** En stations läge för operatörspanelen (ur retained station<N>/mode + station<N>/group). */
+export interface StationStatus {
+  sessionId: SessionId | null
+  round: number
+  group: number | null
+  mode: string | null
+  modes: Record<string, string>
+}
+
+/** Den minimala lagringsytan för done-markeringen (sessionStorage; injicerbar i test). */
+type MiniStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+/** Meddelandet till stationens andra skärm (appens transport) när operatören börjar om stationen. */
+export const BORJA_OM = 'rotation:borjaOm'
 
 let opts: (Required<Omit<RotationOptions, 'side'>> & { side: 'A' | 'B' | null }) | null = null
 let client: RotationClient | null = null
 let manualTimer: ReturnType<typeof setTimeout> | null = null
+let transport: RotationTransport | null = null
+let unsubTransport: (() => void) | null = null
+/** undefined = sessionStorage (default); null = ingen lagring; annars testets lagring. */
+let lagring: MiniStorage | null | undefined
 
 const groupTopic = () => `station${opts!.stationN}/group`
 const doneTopic = () => `station${opts!.stationN}/done`
@@ -76,18 +112,33 @@ const doneStoreKey = () => `xy-rotation-done-station${opts!.stationN}${opts!.sid
 const runKey = (sid: SessionId | null, round: number, group: number | null) =>
   `${sid ?? '-'}:${round}:${group ?? '-'}`
 
+function lager(): MiniStorage | null {
+  if (lagring !== undefined) return lagring
+  try {
+    return typeof sessionStorage === 'undefined' ? null : sessionStorage
+  } catch {
+    return null
+  }
+}
 function readDone(): string | null {
   try {
-    return localStorage.getItem(doneStoreKey())
+    return lager()?.getItem(doneStoreKey()) ?? null
   } catch {
     return null
   }
 }
 function writeDone(k: string): void {
   try {
-    localStorage.setItem(doneStoreKey(), k)
+    lager()?.setItem(doneStoreKey(), k)
   } catch {
-    /* privat läge e.d. — omstart efter done visar då gruppen igen */
+    /* privat läge e.d. — en omladdning efter done visar då gruppen igen */
+  }
+}
+function clearDone(): void {
+  try {
+    lager()?.removeItem(doneStoreKey())
+  } catch {
+    /* ignoreras */
   }
 }
 
@@ -125,6 +176,7 @@ function onGroup(m: GroupMessage): void {
 
   // Ingen aktiv rotation (regi idle/reset). En grupp som kör får köra klart.
   if (!round || group == null) {
+    clearDone() // regi nollställd → ingen runda är spelad längre (ren omstart, Josef 2026-11-30)
     if (state.phase === 'running') return
     state.byte = null
     state.sessionId = null
@@ -155,8 +207,11 @@ function onGroup(m: GroupMessage): void {
   state.members = members
   state.manual = false
   state.showManual = false
-  // Omstart efter att done redan skickats för denna runda → tillbaka i lek.
-  state.phase = readDone() === runKey(sid, round, group) ? 'lek' : 'group'
+  // Omladdning (samma flik) efter att done redan skickats för just denna körning/runda/grupp → tillbaka i lek.
+  // Annars är markeringen gammal (annan körning/runda/grupp) → rensa den och visa gruppskärmen.
+  const spelad = readDone() === runKey(sid, round, group)
+  if (!spelad) clearDone()
+  state.phase = spelad ? 'lek' : 'group'
   // Rotationsbytet: en senare runda när stationen redan hade en (inte efter omstart/reset → forra = 0).
   state.byte = state.phase === 'group' && forra > 0 && round > forra ? { station: opts!.stationN, round, fran: forra } : null
 }
@@ -173,7 +228,33 @@ function onDone(d: { session_id?: SessionId | null; round?: number; group?: numb
   state.phase = 'lek'
 }
 
+const STATUS_RE = /^station(\d+)\/(group|mode)$/
+
+/** station<N>/group | station<N>/mode (alla stationer, wildcard) → operatörspanelens översikt. */
+function onStatus(topic: string, d: Record<string, unknown> | null): void {
+  const m = STATUS_RE.exec(topic)
+  if (!m) return
+  const n = Number(m[1])
+  const cur: StationStatus = state.ovriga[n] ?? { sessionId: null, round: 0, group: null, mode: null, modes: {} }
+  if (m[2] === 'group') {
+    cur.round = Number(d?.round) || 0
+    cur.group = d?.group == null ? null : Number(d.group)
+    cur.sessionId = (d?.session_id as SessionId | null | undefined) ?? null
+  } else {
+    const mode = typeof d?.mode === 'string' ? d.mode : null
+    if (typeof d?.side === 'string' && mode) cur.modes = { ...cur.modes, [d.side]: mode }
+    cur.mode = mode
+  }
+  state.ovriga = { ...state.ovriga, [n]: cur }
+}
+
 function onMessage(topic: string, raw: string): void {
+  // Tömd retained (tom payload) på gruppen = ingen aktiv rotation, som round 0.
+  if (!raw.trim()) {
+    onStatus(topic, null)
+    if (topic === groupTopic()) onGroup({ session_id: null, round: 0, group: null })
+    return
+  }
   let d: unknown
   try {
     d = JSON.parse(raw)
@@ -181,6 +262,7 @@ function onMessage(topic: string, raw: string): void {
     return
   }
   if (!d || typeof d !== 'object') return
+  onStatus(topic, d as Record<string, unknown>)
   if (topic === groupTopic()) onGroup(d as GroupMessage)
   else if (topic === doneTopic()) onDone(d as { session_id?: SessionId; round?: number; group?: number; side?: string })
 }
@@ -246,6 +328,47 @@ function byteKlar(): void {
   state.byte = null
 }
 
+/** Kan operatören börja om stationen? (en grupp står vid stationen: gruppskärmen, kör eller lek). */
+function kanBorjaOm(): boolean {
+  return (state.phase === 'group' || state.phase === 'running' || state.phase === 'lek') && state.group != null
+}
+
+function tillbakaTillGrupp(): void {
+  clearDone()
+  state.byte = null
+  state.showManual = false
+  state.phase = 'group'
+}
+
+/**
+ * Operatörspanelen: "Börja om stationen (samma runda)". Rensar done-markeringen och tar stationen (lek,
+ * mitt i körningen eller gruppskärmen) tillbaka till gruppskärmen med SAMMA körning/runda/grupp. Regi rörs
+ * inte: ingen publicering, rundan i regi är oförändrad (ett nytt done skickas när gruppen spelat klart igen).
+ * Stationens andra skärm (samma sida) följer med via appens transport. false = ingen grupp att börja om.
+ */
+function borjaOm(): boolean {
+  if (!opts || !kanBorjaOm()) return false
+  tillbakaTillGrupp()
+  transport?.send({ kind: BORJA_OM, payload: { side: opts.side, key: runKey(state.sessionId, state.round, state.group) } })
+  return true
+}
+
+/** Den andra skärmen började om (samma sida, samma körning/runda/grupp) → gör likadant, utan att skicka vidare. */
+function onTransport(msg: { kind?: string; payload?: unknown }): void {
+  if (!opts || msg?.kind !== BORJA_OM) return
+  const p = (msg.payload ?? {}) as { side?: string | null; key?: string }
+  if ((p.side ?? null) !== opts.side) return
+  if (p.key !== runKey(state.sessionId, state.round, state.group) || !kanBorjaOm()) return
+  tillbakaTillGrupp()
+}
+
+/** Koppla appens skärm↔skärm-transport (samma som entréns), så att "börja om" når stationens andra skärm. */
+function attachTransport(t: RotationTransport | null | undefined): void {
+  unsubTransport?.()
+  transport = t ?? null
+  unsubTransport = t ? t.subscribe((m) => onTransport(m)) : null
+}
+
 /** Märk station<N>/result med round + group (oförändrad när rotationen är av). */
 export function tagResult<T extends object>(payload: T): T & { round?: number; group?: number } {
   if (state.phase === 'off' || state.group == null) return payload
@@ -260,6 +383,9 @@ const api = {
   pickManual,
   tagResult,
   byteKlar,
+  borjaOm,
+  kanBorjaOm,
+  attachTransport,
 }
 export type Rotation = typeof api
 
@@ -276,6 +402,13 @@ export function initRotation(o: RotationOptions, injected?: RotationClient): Rot
   if (opts) return api
   opts = { order: DEFAULT_ORDER, manualAfterMs: 5000, ...o, side: o.side ?? null }
   state.station = o.stationN
+  state.side = opts.side
+  // Gamla done-markeringar i localStorage (före 2026-11-30) får aldrig mer skicka stationen till lek.
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(doneStoreKey())
+  } catch {
+    /* ignoreras */
+  }
   if (!o.enabled) {
     state.phase = 'off'
     return api
@@ -299,6 +432,9 @@ export function initRotation(o: RotationOptions, injected?: RotationClient): Rot
     client.on('message', (topic, payload) => onMessage(topic, payload.toString()))
     client.subscribe(groupTopic())
     client.subscribe(doneTopic())
+    // Operatörspanelen: alla stationers läge (retained). Egna gruppen går via groupTopic() ovan.
+    client.subscribe('station+/group')
+    client.subscribe('station+/mode')
   }
   armManual()
   return api
@@ -324,9 +460,18 @@ export function rotationOptions(defaults: RotationOptions): RotationOptions {
   return out
 }
 
+/** Endast för test: egen lagring för done-markeringen (null = ingen). */
+export function __setRotationStorageForTest(s: MiniStorage | null | undefined): void {
+  lagring = s
+}
+
 /** Endast för test: nollställ modulens singleton. */
 export function __resetRotationForTest(): void {
   clearManualTimer()
+  unsubTransport?.()
+  unsubTransport = null
+  transport = null
+  lagring = undefined
   opts = null
   client = null
   Object.assign(state, {
@@ -343,5 +488,7 @@ export function __resetRotationForTest(): void {
     mode: null,
     station: 0,
     byte: null,
+    side: null,
+    ovriga: {},
   })
 }
