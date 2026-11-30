@@ -293,6 +293,14 @@ describe('rotation: ren omstart + operatörspanelen', () => {
     expect(r.state.phase).toBe('waiting')
   })
 
+  it('prenumererar bara på giltiga MQTT-filter (+ ensamt på en nivå) — alla fyra stationernas group + mode', () => {
+    const subs: string[] = []
+    const f = fakeClient()
+    initRotation({ stationN: N, enabled: true, mqttUrl: '' }, { ...f.client, subscribe: (t: string) => void subs.push(t) })
+    for (const t of subs) for (const niva of t.split('/')) expect(niva === '+' || niva === '#' || !/[+#]/.test(niva)).toBe(true)
+    for (const n of [1, 2, 3, 4]) expect(subs).toEqual(expect.arrayContaining([`station${n}/group`, `station${n}/mode`]))
+  })
+
   it('operatörspanelens översikt: alla stationers retained mode + group', () => {
     const f = fakeClient()
     const r = initRotation({ stationN: N, enabled: true, mqttUrl: '' }, f.client)

@@ -47,6 +47,8 @@ import type {
 } from './types'
 
 export const DEFAULT_ORDER = [1, 4, 3, 2] // medsols, ändrad 2026-11-18 (inga diagonala byten)
+/** Riggens stationer (operatörspanelens översikt). */
+export const STATIONER = [1, 2, 3, 4]
 
 const state = reactive({
   phase: 'off' as RotationPhase,
@@ -230,7 +232,7 @@ function onDone(d: { session_id?: SessionId | null; round?: number; group?: numb
 
 const STATUS_RE = /^station(\d+)\/(group|mode)$/
 
-/** station<N>/group | station<N>/mode (alla stationer, wildcard) → operatörspanelens översikt. */
+/** station<N>/group | station<N>/mode (alla stationer) → operatörspanelens översikt. */
 function onStatus(topic: string, d: Record<string, unknown> | null): void {
   const m = STATUS_RE.exec(topic)
   if (!m) return
@@ -432,9 +434,12 @@ export function initRotation(o: RotationOptions, injected?: RotationClient): Rot
     client.on('message', (topic, payload) => onMessage(topic, payload.toString()))
     client.subscribe(groupTopic())
     client.subscribe(doneTopic())
-    // Operatörspanelen: alla stationers läge (retained). Egna gruppen går via groupTopic() ovan.
-    client.subscribe('station+/group')
-    client.subscribe('station+/mode')
+    // Operatörspanelen: alla stationers läge (retained). OBS: `station+/…` är inget giltigt MQTT-filter
+    // (+ måste stå ensamt på en nivå) → en prenumeration per station. Samma filter som groupTopic() = ingen dubblett.
+    for (const n of STATIONER) {
+      client.subscribe(`station${n}/group`)
+      client.subscribe(`station${n}/mode`)
+    }
   }
   armManual()
   return api

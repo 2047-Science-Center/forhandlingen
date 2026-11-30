@@ -13,13 +13,12 @@
  * Monteras av RotationScreens.vue (finns redan i varje stationsapps rot) → inga ingrepp i apparna.
  */
 import { computed, onUnmounted, ref } from 'vue'
-import { useRotation } from './rotation'
+import { STATIONER, useRotation } from './rotation'
 
 const HOLD_MS = 3000
 const FEEDBACK_MS = 1200
 const AUTO_STANG_MS = 30000
 const BEKRAFTA_MS = 4000
-const STATIONER = [1, 2, 3, 4]
 
 const rot = useRotation()
 const s = rot.state
