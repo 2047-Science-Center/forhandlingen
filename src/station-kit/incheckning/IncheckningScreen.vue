@@ -46,11 +46,10 @@ const klara = computed(() => inch.klaraStationer.value.length)
     <section class="ic__mid" :style="{ order: 1 }">
       <p class="ic__group">{{ s.group != null ? `Testgrupp ${s.group}` : 'Gruppen som börjar här' }} · {{ props.stationTitle }}</p>
       <template v-if="!inch.kvitterad.value">
-        <h1 class="ic__title ink-strong">TA DITT BAND</h1>
-        <p class="ic__hint">Leta upp ditt namn och ta på dig ditt band.</p>
+        <h1 class="ic__title ink-strong">STÄLL DIG PÅ RÄTT SIDA</h1>
         <p v-if="!s.members.length" class="ic__muted">Namnen kommer när gruppen är incheckad.</p>
         <button type="button" class="crt-button crt-button--strong ic__cta" :disabled="!inch.kanKvittera.value" @click="inch.kvittera()">
-          Alla har sina band på sig ▸
+          Alla står på rätt sida ▸
         </button>
         <p v-if="bandMode && o.kravBipp && !inch.allaBippat.value" class="ic__muted">Bippa banden på läsaren först.</p>
       </template>
