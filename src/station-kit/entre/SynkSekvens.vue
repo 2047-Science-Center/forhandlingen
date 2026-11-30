@@ -169,6 +169,7 @@ onUnmounted(stada)
         :rader="aktivOverlay.undertext"
         :tid="tid"
         :sprak="props.sprak ?? 'sv'"
+        :bild="16 / 9"
       />
       <span v-if="steg !== 'intro'" class="ss__roll">{{ rollnamn }}</span>
     </div>
