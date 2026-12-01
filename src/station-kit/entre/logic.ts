@@ -137,7 +137,7 @@ function clampRoles(
 
 /**
  * PLACERING (XY-PLATSER): önskemål → roll + rollsida + 3D-plats + titel, enligt stationens regler.
- *  'roll-ar-sida':   rollen = sidan; 6 personer → 3+3; annars önskemålen inom min/max per roll.
+ *  'roll-ar-sida':   rollen = sidan; jämn fördelning (6 → 3+3, 7 → 3+4) inom min/max per roll, önskemålen så långt det går.
  *  'roll-inom-sida': sidan = startsidan; inom varje sida minst `min` av varje roll (om sidan rymmer det).
  * Underroller slumpas inom rollen (fasta platser först, sedan resten). chosen_role sparas oförändrat.
  */
@@ -188,8 +188,12 @@ export function place(
     const B = role('B')
     let lo = Math.max(A.min ?? 0, n - (B.max ?? n), 0)
     let hi = Math.min(A.max ?? n, n - (B.min ?? 0))
-    if (n === 6) lo = hi = Math.min(Math.max(3, lo), hi) // 6 personer = alltid 3 per rollsida
-    if (lo <= hi) clampRoles(members, assigned, chosen, lo, hi, rng)
+    // JÄMN FÖRDELNING (Josef 2026-12-01): alltid så jämnt som rollernas min/max tillåter, inte bara vid 6
+    // (6 → 3+3, 7 → 3+4/4+3, 5 → 2+3/3+2). Tak går före: st2 A max 3 → 8 = 3+5; st4 fältteknikerna max 2.
+    if (lo <= hi) {
+      const kl = (x: number) => Math.min(Math.max(x, lo), hi)
+      clampRoles(members, assigned, chosen, kl(Math.floor(n / 2)), kl(Math.ceil(n / 2)), rng)
+    }
   }
 
   // Underroller: slumpa inom rollen (per sida när rollerna ligger inom sidan).
