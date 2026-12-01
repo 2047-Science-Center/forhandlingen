@@ -96,14 +96,14 @@ describe('startsidor (splitBySide)', () => {
   })
 })
 
-describe('placering — Människa eller maskin (lurar max 3, överskott till lögndetektorn)', () => {
+describe('placering — Människa eller maskin (lurar max 3, jämn fördelning)', () => {
   it.each([
-    [4, 'A', 3, 1],
-    [4, 'B', 0, 4],
+    [4, 'A', 2, 2], // jämn fördelning (Josef 2026-12-01), inte önskemålen 3+1
+    [4, 'B', 2, 2],
     [6, 'B', 3, 3],
     [6, 'A', 3, 3],
     [7, 'A', 3, 4],
-    [7, 'B', 0, 7],
+    [7, 'B', 3, 4], // jämnt, inte 0+7
   ] as const)('%i personer som alla vill %s → %i lurar + %i lögndetektor', (n, wish, a, b) => {
     const g = group(n)
     const p = place(g, all(g, wish), MINNE, splitBySide(g, 's'), seededRng(1))
@@ -132,17 +132,17 @@ describe('placering — Undersökningen (labb / fält med underroller, båda tar
     expect(sub('lyspenna')[0].titel).toBe('Lyspenna')
     expect(onSide(p, 'A').every((x) => x.plats === 'A.labb' && x.titel === 'Labbtekniker')).toBe(true)
   })
-  it('7 som alla vill fält → minst 1 i labbet, 6 i fält (skannare, lyspenna, 4 logg)', () => {
+  it('7 som alla vill fält → jämnt 3 labb + 4 fält (skannare, lyspenna, 2 logg)', () => {
     const g = group(7)
     const p = place(g, all(g, 'B'), UNDERS, splitBySide(g, 's'), seededRng(4))
-    expect([count(p, 'A'), count(p, 'B')]).toEqual([1, 6])
-    expect(p.filter((x) => x.sub_role === 'logg')).toHaveLength(4)
+    expect([count(p, 'A'), count(p, 'B')]).toEqual([3, 4])
+    expect(p.filter((x) => x.sub_role === 'logg')).toHaveLength(2)
   })
-  it('4 som alla vill labbet → 3 labb + 1 fält (skannaren)', () => {
+  it('4 som alla vill labbet → jämnt 2 labb + 2 fält (skannaren med)', () => {
     const g = group(4)
     const p = place(g, all(g, 'A'), UNDERS, splitBySide(g, 's'), seededRng(5))
-    expect([count(p, 'A'), count(p, 'B')]).toEqual([3, 1])
-    expect(p.find((x) => x.assigned_role === 'B')!.sub_role).toBe('skannare')
+    expect([count(p, 'A'), count(p, 'B')]).toEqual([2, 2])
+    expect(p.filter((x) => x.assigned_role === 'B').some((x) => x.sub_role === 'skannare')).toBe(true)
   })
   it('de som inte valt fyller sidan med minst folk; chosen_role = null', () => {
     const g = group(5)
@@ -731,5 +731,36 @@ describe('entrén — synkIntro (två skärmar väntar in varandra och spelar se
     e.setIntroAvailable(true)
     e.start()
     expect(e.state.step).toBe('intro')
+  })
+})
+
+// --- Jämn fördelning (Josef 2026-12-01): inte bara vid 6 personer ---
+import { place as placeJ } from './logic'
+describe('place: jämn fördelning för alla gruppstorlekar', () => {
+  const mk = (n: number) => Array.from({ length: n }, (_, i) => ({ band_id: 'j' + i, name: 'J' + i, gender: 'kvinna' })) as any
+  const allaB = (ms: any[]) => Object.fromEntries(ms.map((m) => [m.band_id, 'B'])) as Record<string, 'A' | 'B'>
+  const antal = (out: any[], l: string) => out.filter((p) => p.assigned_role === l).length
+  const fri = { roles: [{ letter: 'A', name: 'A', min: 1 }, { letter: 'B', name: 'B', min: 1 }] } as any
+  it.each([4, 5, 6, 7, 8])('%i personer som alla vill B → skillnad högst 1', (n) => {
+    const ms = mk(n)
+    const out = placeJ(ms, allaB(ms), fri, {}, () => 0.5)
+    expect(Math.abs(antal(out, 'A') - antal(out, 'B'))).toBeLessThanOrEqual(1)
+  })
+  it('tak går före: A max 3 → 8 personer blir 3+5, 7 blir 3+4', () => {
+    const st2 = { roles: [{ letter: 'A', name: 'A', max: 3 }, { letter: 'B', name: 'B' }] } as any
+    for (const [n, a] of [[7, 3], [8, 3], [6, 3], [5, 2]] as const) {
+      const ms = mk(n)
+      const out = placeJ(ms, allaB(ms), st2, {}, () => 0.5)
+      if (n === 5) expect([2, 3]).toContain(antal(out, 'A'))
+      else expect(antal(out, 'A')).toBe(a)
+    }
+  })
+  it('st4-regeln: fältteknikerna exakt 2 oavsett storlek', () => {
+    const st4 = { roles: [{ letter: 'A', name: 'A', min: 1 }, { letter: 'B', name: 'B', min: 2, max: 2 }], placement: 'roll-ar-sida' } as any
+    for (const n of [5, 6, 7, 8]) {
+      const ms = mk(n)
+      const out = placeJ(ms, allaB(ms), st4, {}, () => 0.5)
+      expect(antal(out, 'B')).toBe(2)
+    }
   })
 })

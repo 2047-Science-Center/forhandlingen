@@ -23,7 +23,7 @@
  *                       Undersökningen A=labb / B=fält med underroller skannare, lyspenna, logggranskare)
  *      'roll-inom-sida' sidan = startsidan (lag A / lag B), rollerna fördelas inom varje sida
  *                       (Förhandlingen: minst 1 sändebud + 1 rapportör per sida)
- *  - 6 personer = alltid 3 per rollsida. Annars följs önskemålen så långt reglerna (min/max) tillåter;
+ *  - Jämn fördelning (6 → 3+3, 7 → 3+4, 5 → 2+3) inom rollernas min/max. Önskemålen följs så långt reglerna tillåter;
  *    överskott slumpas. Önskemålet (`chosen_role`) sparas ALLTID oförändrat.
  *
  * Reaktorkärnan (stresstestet, st4) — INTE inkopplad än (byggs efter Borlänge); zonerna heter efter
